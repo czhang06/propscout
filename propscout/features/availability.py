@@ -1,0 +1,143 @@
+"""Injury report and teammate-availability features.
+
+For every team-game we reconstruct the rotation as it stood *before* the game
+(from earlier appearances only), then look at the injury report in force at the
+cutoff (tip - CUTOFF_MINUTES) to see which rotation players are listed out.
+
+Each player's sensitivity to missing teammates ("on/off") is learned from PAST
+games where rotation teammates actually sat, as a shrunk regression slope of
+the player's usage / minutes / scoring rate residual on the missing minutes.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+
+import duckdb
+import numpy as np
+import pandas as pd
+
+from .. import config
+from .base import safe_div
+
+ROT_MIN = 12.0        # pre-game minutes EWM needed to count as rotation
+ROT_DAYS = 14         # and an appearance within this many days
+SHRINK_K = 0.3        # prior strength for sensitivity slopes (units of x^2, x = missing min / 240)
+STATUS_CODE = {None: 0, "Available": 1, "Probable": 2, "Questionable": 3, "Doubtful": 4, "Out": 5}
+OUT = {"Out", "Doubtful"}
+
+
+def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) -> pd.DataFrame:
+    """Status per (game_id, team_abbr, player_key) from the latest report printed at or
+    before each game's cutoff (and no more than 24h before it)."""
+    tg = team_games[["game_id", "team_abbr", "game_date", "tip_utc"]].drop_duplicates(["game_id", "team_abbr"]).copy()
+    tg["cutoff"] = tg["tip_utc"] - pd.Timedelta(minutes=config.CUTOFF_MINUTES)
+    con.register("_tg", tg)
+    try:
+        st = con.execute("""
+            WITH r AS (
+                SELECT _tg.game_id, _tg.team_abbr, _tg.game_date, _tg.cutoff, ir.report_url, ir.report_utc
+                FROM _tg ASOF LEFT JOIN injury_reports ir ON _tg.cutoff >= ir.report_utc)
+            SELECT r.game_id, r.team_abbr, r.report_url, s.player_key, s.status
+            FROM r JOIN injury_status s
+              ON s.report_url = r.report_url AND s.team_abbr = r.team_abbr AND s.game_date = r.game_date::DATE
+            WHERE r.report_utc >= r.cutoff - INTERVAL 24 HOUR
+        """).df()
+    finally:
+        con.unregister("_tg")
+    return st
+
+
+def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    team_games = df[["game_id", "team_abbr", "game_date", "tip_utc"]].drop_duplicates(["game_id", "team_abbr"])
+    st = report_statuses(con, team_games)
+    report_ok = st[st["status"] != "Not Yet Submitted"].groupby(["game_id", "team_abbr"]).size()
+    status_map: dict[tuple, dict[str, str]] = defaultdict(dict)
+    for gid, team, key, status in st[["game_id", "team_abbr", "player_key", "status"]].itertuples(index=False):
+        if key:
+            status_map[(gid, team)][key] = status
+
+    has_box = df["min"].notna()
+    appeared: dict[tuple, set] = defaultdict(set)
+    for gid, team, pid in df.loc[has_box, ["game_id", "team_abbr", "player_id"]].itertuples(index=False):
+        appeared[(gid, team)].add(pid)
+    box_games = {k for k in appeared}
+
+    # state[team][pid] = (last_date, min_post, usg_post, player_key), from appearances before the current date
+    state: dict[str, dict[int, tuple]] = defaultdict(dict)
+    where: dict[int, str] = {}
+    rows = []
+    by_date = df.groupby("game_date", sort=True)
+    tg_by_date = team_games.groupby("game_date", sort=True)
+    for d, tgs in tg_by_date:
+        for gid, team in tgs[["game_id", "team_abbr"]].itertuples(index=False):
+            rot = [(pid, s) for pid, s in state[team].items()
+                   if (d - s[0]).days <= ROT_DAYS and s[1] >= ROT_MIN]
+            stats = status_map.get((gid, team), {})
+            rec = {"game_id": gid, "team_abbr": team, "rot_n": len(rot),
+                   "rot_min": sum(s[1] for _, s in rot)}
+            if (gid, team) in box_games:
+                app = appeared[(gid, team)]
+                miss = [s for pid, s in rot if pid not in app]
+                rec["missing_min"] = sum(s[1] for s in miss)
+            else:
+                rec["missing_min"] = np.nan
+            out = [(pid, s) for pid, s in rot if stats.get(s[3]) in OUT]
+            q = [(pid, s) for pid, s in rot if stats.get(s[3]) == "Questionable"]
+            rec["out_n"] = len(out)
+            rec["out_min"] = sum(s[1] for _, s in out)
+            rec["out_usg"] = sum((s[2] or 0) * s[1] for _, s in out) / 48.0
+            rec["q_min"] = sum(s[1] for _, s in q)
+            rec["_out_pids"] = {pid: s[1] for pid, s in out}
+            rec["report_ok"] = int((gid, team) in report_ok.index)
+            rows.append(rec)
+        # update state with this date's appearances (rows that have a box score)
+        if d in by_date.groups:
+            day = df.loc[by_date.groups[d]]
+            day = day[day["min"].notna()]
+            for pid, team, mpost, upost, key in day[["player_id", "team_abbr", "_min_post", "_usg_post",
+                                                     "player_key"]].itertuples(index=False):
+                old = where.get(pid)
+                if old and old != team:
+                    state[old].pop(pid, None)
+                state[team][pid] = (d, mpost, upost, key)
+                where[pid] = team
+
+    tg_feat = pd.DataFrame(rows)
+    out = df.merge(tg_feat, on=["game_id", "team_abbr"], how="left")
+    out.index = df.index
+
+    # Exclude the player himself from "teammates out".
+    self_out = [o.get(pid, 0.0) if isinstance(o, dict) else 0.0
+                for pid, o in zip(out["player_id"], out["_out_pids"])]
+    out["tm_out_min"] = out["out_min"] - np.array(self_out)
+    out["tm_out_n"] = out["out_n"] - (np.array(self_out) > 0)
+    out["tm_out_usg"] = out["out_usg"]
+    out["tm_q_min"] = out["q_min"]
+    out["rot_n"] = out["rot_n"]
+
+    own = st.rename(columns={"status": "own_status"})[["game_id", "team_abbr", "player_key", "own_status"]]
+    own = own.drop_duplicates(["game_id", "team_abbr", "player_key"])
+    out = out.merge(own, on=["game_id", "team_abbr", "player_key"], how="left")
+    out.index = df.index
+    out["own_status_code"] = out["own_status"].map(lambda s: STATUS_CODE.get(s if isinstance(s, str) else None, 0))
+
+    # Sensitivity slopes from past games (cumulative sums exclude the current game).
+    x = (out["missing_min"] / 240.0)
+    resid = {
+        "usg": out["usg_share"] - out["usg_ewm12"],
+        "min": out["min"] - out["min_ewm4"],
+        "pts36": pd.Series(safe_div(out["pts"] * 36, out["min"]), index=out.index) - out["pts_p36"],
+    }
+    keys = out["player_id"]
+    xx = (x ** 2).where(resid["min"].notna()).fillna(0)
+    sxx = xx.groupby(keys).cumsum() - xx
+    out_frac = out["tm_out_min"] / 240.0
+    groups_av = ["tm_out_n", "tm_out_min", "tm_out_usg", "tm_q_min", "rot_n", "report_ok", "own_status_code"]
+    for name, y in resid.items():
+        xy = (x * y).fillna(0)
+        sxy = xy.groupby(keys).cumsum() - xy
+        out[f"sens_{name}"] = sxy / (sxx + SHRINK_K)
+        out[f"exp_{name}_boost"] = out[f"sens_{name}"] * out_frac
+        groups_av += [f"sens_{name}", f"exp_{name}_boost"]
+    out = out.drop(columns=["_out_pids", "out_min", "out_n", "out_usg", "q_min", "missing_min", "rot_min"])
+    return out, {"injuries": groups_av}

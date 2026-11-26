@@ -1,0 +1,61 @@
+"""Fast unit tests for the leakage-critical helpers."""
+import numpy as np
+import pandas as pd
+
+from propscout.features import base, context
+from propscout.features.roles import opponent
+
+
+def _frame():
+    return pd.DataFrame({"player_id": [1, 1, 1, 2, 2], "x": [10.0, 20.0, 30.0, 5.0, 7.0]})
+
+
+def test_shifted_roll_never_sees_current_row():
+    df = _frame()
+    sh = base.shift(df, ["x"])
+    r = base.roll(sh, df["player_id"], 2)["x"].tolist()
+    assert np.isnan(r[0]) and r[1] == 10 and r[2] == 15 and np.isnan(r[3]) and r[4] == 5
+
+
+def test_shifted_ewm_and_expanding():
+    df = _frame()
+    sh = base.shift(df, ["x"])
+    e = base.ewm(sh, df["player_id"], 4)["x"]
+    assert np.isnan(e[0]) and e[1] == 10 and 10 < e[2] < 20
+    m = base.expanding_mean(sh, [df["player_id"]])["x"].tolist()
+    assert m[2] == 15 and m[4] == 5
+
+
+def test_rest_days_and_travel():
+    sched = pd.DataFrame({
+        "game_id": ["a", "b", "c"], "season": "2024-25", "team_abbr": "BOS", "opp_abbr": ["NYK", "DEN", "LAL"],
+        "is_home": [True, False, False], "venue": ["BOS", "DEN", "LAL"],
+        "game_date": pd.to_datetime(["2025-01-01", "2025-01-02", "2025-01-04"]),
+        "tip_utc": pd.to_datetime(["2025-01-02 00:30", "2025-01-03 02:00", "2025-01-05 03:30"]),
+        "poss": [100.0, 98, 101], "opp_poss": [100.0, 99, 100], "min": 240.0,
+        **{f"own_{c}": 10.0 for c in context.PER100}, **{f"allowed_{c}": 10.0 for c in context.PER100},
+    })
+    tc, _, _ = context.team_context(sched)
+    assert tc["rest_days"].tolist() == [10, 1, 2]
+    assert tc["b2b"].tolist() == [0, 1, 0]
+    assert tc["games_in_4d"].tolist() == [1, 2, 3]
+    assert tc.loc[1, "altitude"] == 1 and 2700 < tc.loc[1, "travel_km"] < 2900  # BOS -> DEN
+    assert np.isnan(tc.loc[0, "pace_ewm"]) and tc.loc[1, "pace_ewm"] == 100.0  # own game excluded
+
+
+def test_opp_vs_tag_uses_only_earlier_dates():
+    df = pd.DataFrame({
+        "game_date": pd.to_datetime(["2025-01-01", "2025-01-03", "2025-01-03", "2025-01-05"]),
+        "opp_abbr": "BOS", "min": 36.0,
+        "pts": [30.0, 10.0, 10.0, 99.0], "pts_p36": 20.0, "fg3a": 5.0, "fg3a_p36": 5.0, "fta": 2.0, "fta_p36": 2.0,
+        "ast": 3.0, "ast_p36": 3.0, "reb": 4.0, "reb_p36": 4.0,
+        "tag_scoring": 1, "tag_playmaking": 0, "tag_rebounding": 0,
+    })
+    out, _ = opponent.opp_vs_tag(df)
+    v = out["opp_scoring_pts_r36"]
+    assert np.isnan(v[0])                    # nothing before the first game
+    assert v[1] == v[2] and v[1] > 0         # same-day games share history, exclude each other
+    assert v[3] < v[1]                       # day-3 underperformance arrives only on day 5
+    df2 = df.copy()
+    df2.loc[3, "pts"] = -50.0                # changing the last game changes nothing at or before it
+    assert opponent.opp_vs_tag(df2)[0]["opp_scoring_pts_r36"].equals(v)

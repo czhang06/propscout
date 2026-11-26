@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "propscout"
+version = "0.1.0"
+description = "NBA player prop distributions vs the market, with an explaining agent"
+requires-python = ">=3.11"
+dependencies = [
+  "nba_api",
+  "duckdb",
+  "pandas",
+  "requests",
+  "python-dotenv",
+  "pdfplumber",
+  "tzdata",
+  "scikit-learn",
+  "joblib",
+  "pyarrow",
+  "statsmodels",
+  "lightgbm",
+  "anthropic",
+  "langgraph",
+  "langgraph-checkpoint-sqlite",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+propscout = "propscout.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["propscout*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: needs the local database; several minutes (run with -m slow)"]
+addopts = "-m 'not slow'"

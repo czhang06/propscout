@@ -1,0 +1,18 @@
+# secrets
+.env
+.env.*
+
+# local data, models, logs, checkpoints, reports (rebuildable; may hold API responses)
+data/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# dashboard
+dashboard/node_modules/
+dashboard/dist/
+dashboard/public/data/

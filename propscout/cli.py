@@ -1,0 +1,325 @@
+"""propscout command line.
+
+  propscout backfill [--seasons 2023-24 2024-25] [--starters] [--injuries]
+  propscout lines [--label manual]
+  propscout injuries-now
+  propscout tick
+  propscout status
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from datetime import datetime, timezone
+
+from . import config, db
+
+
+def _setup_logging(verbose: bool) -> None:
+    log_dir = config.DATA_DIR / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    handlers: list[logging.Handler] = [logging.FileHandler(log_dir / "propscout.log", encoding="utf-8")]
+    if sys.stderr is not None:  # None under pythonw (scheduled task, no console)
+        handlers.append(logging.StreamHandler(sys.stderr))
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, format=fmt, handlers=handlers)
+    for noisy in ("urllib3", "pdfminer", "pdfplumber"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def cmd_backfill(args) -> None:
+    from .ingest import injuries, nba
+    con = db.connect()
+    for season in args.seasons or config.all_seasons():
+        n = nba.ingest_schedule(con, season)
+        counts = nba.ingest_season_logs(con, season)
+        print(f"{season}: {n} games scheduled, {counts}")
+        if args.starters:
+            print(f"{season}: {nba.ingest_starters(con, season)} starter rows")
+        if args.injuries:
+            print(f"{season}: {injuries.ingest_history(con, season)} cutoffs with an injury report")
+
+
+def cmd_lines(args) -> None:
+    from .ingest import lines
+    con = db.connect()
+    print(f"{lines.log_lines(con, run_label=args.label)} prop lines logged")
+
+
+def cmd_injuries_now(args) -> None:
+    from .ingest import injuries
+    con = db.connect()
+    url = injuries.ingest_for_cutoff(con, datetime.now(timezone.utc))
+    print(url or "no report found")
+
+
+def cmd_tick(args) -> None:
+    import duckdb
+    from .tick import run_tick
+    try:
+        con = db.connect()
+    except duckdb.IOException as e:  # another process (e.g. a backfill) holds the write lock
+        logging.getLogger("propscout.tick").warning("database busy, skipping this tick: %s", e)
+        return
+    due = run_tick(con)
+    logging.getLogger("propscout.tick").info("tick ran: %s", due or "nothing due")
+    print("ran:", due or "nothing due")
+
+
+def cmd_status(args) -> None:
+    con = db.connect()
+    for t in ("games", "player_games", "team_games", "player_starts", "injury_reports",
+              "injury_status", "prop_lines", "api_usage", "tick_log"):
+        print(f"{t:16s} {con.execute(f'SELECT count(*) FROM {t}').fetchone()[0]:>9,}")
+    print("seasons:", con.execute(
+        "SELECT season, count(DISTINCT game_id) FROM player_games GROUP BY 1 ORDER BY 1").fetchall())
+    print("last snapshots:", con.execute(
+        "SELECT run_label, max(seen_at), count(*) FROM prop_lines GROUP BY 1 ORDER BY 2 DESC LIMIT 5").fetchall())
+
+
+def cmd_features(args) -> None:
+    import time
+    from datetime import date as _date
+    from .features.pipeline import build_features, save_features
+    con = db.connect()
+    t = time.time()
+    if args.as_of:
+        df, groups = build_features(con, as_of=_date.fromisoformat(args.as_of))
+        print(f"{len(df)} expected player rows for {args.as_of} ({time.time() - t:.0f}s)")
+        print(df[["player_name", "team_abbr", "opp_abbr", "pts_ewm12", "min_ewm4", "own_status_code",
+                  "tm_out_min"]].sort_values("min_ewm4", ascending=False).head(20).to_string(index=False))
+        return
+    df, groups = build_features(con, refit_roles=args.refit_roles)
+    save_features(con, df, groups)
+    print(f"features: {len(df):,} rows, {sum(map(len, groups.values()))} features "
+          f"in {len(groups)} groups ({time.time() - t:.0f}s)")
+    for g, cols in groups.items():
+        print(f"  {g:12s} {len(cols):4d}")
+
+
+def cmd_roles(args) -> None:
+    from .features.roles import llm_label, review
+    con = db.connect()
+    if args.action == "label":
+        print(llm_label.label_roles(con, season=args.season, force=args.force))
+        print(review.show(con))
+    elif args.action == "show":
+        print(review.show(con))
+    elif args.action == "rename":
+        review.rename(con, args.axis, int(args.tag), args.name)
+        print(f"{args.axis}/{args.tag} renamed to '{args.name}'")
+    elif args.action == "accept":
+        n = review.accept(con, args.axis, None if args.tag in (None, "all") else int(args.tag))
+        print(f"accepted {n} tag name(s) on {args.axis}")
+    elif args.action == "move":
+        name = review.move(con, args.player, args.axis, int(args.tag), note=args.note)
+        print(f"{name} -> {args.axis}/{args.tag} from today (re-run `propscout features` to apply)")
+
+
+MODEL_NAMES = ["baseline_recent_avg", "baseline_recent_avg_nb", "glm", "lgbm"]
+
+
+def _load_for_eval():
+    """Read features + groups, then release the DB so the scheduled tick isn't blocked."""
+    con = db.connect(retry_seconds=120)
+    feats = con.execute("SELECT * FROM features").df()
+    groups: dict[str, list[str]] = {}
+    for g, f in con.execute("SELECT grp, feature FROM feature_groups").fetchall():
+        groups.setdefault(g, []).append(f)
+    con.close()
+    return feats, groups
+
+
+def make_model(name: str, groups: dict[str, list[str]], exclude: tuple[str, ...] = ()):
+    from .models.baselines import BASELINES
+    from .models.lgbm import LGBMDistribution
+    from .models.regression import CountRegression
+    if name in BASELINES:
+        return BASELINES[name]()
+    if name == "glm":
+        return CountRegression(exclude_groups=exclude)
+    if name == "lgbm":
+        return LGBMDistribution(groups, exclude_groups=exclude)
+    raise SystemExit(f"unknown model {name}; choose from {MODEL_NAMES}")
+
+
+def cmd_eval(args) -> None:
+    import time
+    import warnings
+    from datetime import date as _date
+    from .eval import harness
+    warnings.filterwarnings("ignore", category=UserWarning)
+    t = time.time()
+    feats, groups = _load_for_eval()
+    names = args.models or MODEL_NAMES
+    models = [make_model(n, groups) for n in names]
+    res = harness.run(feats, models, args.stats, start=_date.fromisoformat(args.start),
+                      reference=models[0].name)
+    con = db.connect(retry_seconds=300)
+    harness.save(con, res, args.description, args.stats)
+    s = res.summary
+    show = ["nll", "delta_nll", "crps", "ae", "coverage80", "pit_ks", "bias", "syn_over_logloss", "syn_over_ece"]
+    for pop in ("all", "rotation"):
+        t_ = s[(s.population == pop) & s.metric.isin(show)].pivot_table(
+            index=["stat", "model"], columns="metric", values="value").reindex(columns=show)
+        print(f"\n== {pop} players ({'every eval row' if pop == 'all' else 'projected 20+ min'}) ==")
+        print(t_.round(4).to_string())
+    rot = s[s.population == "rotation"]
+    d = rot[rot.metric == "delta_nll"].merge(
+        rot[rot.metric == "delta_nll_by_player"][["model", "stat", "ci_lo", "ci_hi"]], on=["model", "stat"],
+        suffixes=("", "_p"))
+    for r in d.itertuples():
+        lo, hi = min(r.ci_lo, r.ci_lo_p), max(r.ci_hi, r.ci_hi_p)
+        verdict = "better" if hi < 0 else "worse" if lo > 0 else "no clear difference"
+        print(f"{r.stat} {r.model} vs {r.reference}: delta NLL {r.value:+.4f} "
+              f"[{lo:+.4f}, {hi:+.4f}] (wider of date/player CIs) -> {verdict}")
+    m = harness.market_eval(con, feats, models)
+    print("\n== vs market (settled logged lines) ==")
+    print(m.round(4).to_string(index=False) if not m.empty else "no settled lines yet - starts after Friday's games")
+    print(f"\nrun {res.run_id} saved ({len(res.rows):,} scored rows, {time.time() - t:.0f}s)")
+
+
+def cmd_ablate(args) -> None:
+    import time
+    import warnings
+    from datetime import date as _date
+    from .eval import ablation, harness
+    warnings.filterwarnings("ignore", category=UserWarning)
+    t = time.time()
+    feats, groups = _load_for_eval()
+    if args.groups:
+        names = args.groups
+    elif args.model == "glm":  # only the groups the GLM design actually uses
+        from .models.regression import design_columns
+        names = [g for g, cols in design_columns("pts").items() if cols]
+    else:
+        names = [g for g in groups if g != "roles"] + ["roles+opp_by_role"]
+
+    def make(exclude):
+        ex = tuple(x for e in exclude for x in e.split("+"))
+        m = make_model(args.model, groups, ex)
+        if args.model == "lgbm" and args.fast:
+            m.refit_months = 6
+        if exclude:  # keep the readable combined name for the table
+            m.name = f"{make_model(args.model, groups).name}-no_{exclude[0]}"
+        return m
+
+    res = ablation.run(feats, make, names, args.stats, start=_date.fromisoformat(args.start))
+    con = db.connect(retry_seconds=300)
+    harness.save(con, res, f"ablation {args.model}", args.stats)
+    tab = ablation.table(res)
+    con.register("_abl", tab.assign(run_id=res.run_id, model=args.model))
+    con.execute("CREATE TABLE IF NOT EXISTS eval_ablations AS SELECT * FROM _abl WHERE false")
+    con.execute("INSERT INTO eval_ablations BY NAME SELECT * FROM _abl")
+    print(tab.round(4).to_string(index=False))
+    print(f"\nrun {res.run_id} saved ({time.time() - t:.0f}s)")
+
+
+def cmd_agent(args) -> None:
+    import warnings
+    from datetime import date as _date
+    warnings.filterwarnings("ignore", category=UserWarning)
+    con = db.connect(retry_seconds=120)
+    if args.action == "run":
+        from .agent.graph import run_agent
+        from .agent.nodes import AgentContext
+        ctx = AgentContext(con=con, fetch=not args.no_fetch, dry_run=args.dry_run)
+        out = run_agent(ctx, slate_date=_date.fromisoformat(args.date) if args.date else None,
+                        run_type="dry" if args.dry_run else "manual", resume=args.resume)
+        print(f"run {out['run_id']}: {len(out.get('game_ids', []))} games, {out.get('n_lines', 0)} lines, "
+              f"{out.get('n_predictions', 0)} predictions, {len(out.get('bet_ids', []))} paper bets")
+        print(f"report: {out.get('report_path')}")
+    elif args.action == "score":
+        from .agent import scorer
+        res = scorer.settle(con)
+        print(f"settled {len(res)} bets" + (f": {res['status'].value_counts().to_dict()}" if len(res) else ""))
+    elif args.action == "nightly":
+        from .learn import loop
+        print(loop.nightly(con, force_weekly=args.force_weekly))
+    elif args.action == "train":
+        from .learn import registry
+        feats = con.execute("SELECT * FROM features").df()
+        print(registry.bootstrap_champions(con, feats))
+    elif args.action == "status":
+        from .agent import bankroll, scorer
+        print(f"bankroll {bankroll.balance(con):.2f} units, open exposure {bankroll.open_exposure(con):.2f}")
+        print("results:", scorer.summary(con))
+        print(con.execute("SELECT stat, version, trained_through FROM model_registry WHERE status = 'champion' "
+                          "ORDER BY stat").df().to_string(index=False))
+        print(con.execute("SELECT status, dry_run, count(*) n FROM paper_bets GROUP BY ALL ORDER BY ALL").df()
+              .to_string(index=False))
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="propscout")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("backfill", help="schedule + game logs (+ starters, injuries) per season")
+    b.add_argument("--seasons", nargs="*")
+    b.add_argument("--starters", action="store_true", help="per-game box scores (slow: ~1 call/game)")
+    b.add_argument("--injuries", action="store_true", help="injury report at each historical cutoff")
+    b.set_defaults(fn=cmd_backfill)
+    l = sub.add_parser("lines", help="log one prop line snapshot now")
+    l.add_argument("--label", default="manual")
+    l.set_defaults(fn=cmd_lines)
+    sub.add_parser("injuries-now", help="store the latest injury report").set_defaults(fn=cmd_injuries_now)
+    sub.add_parser("tick", help="scheduled job: run whatever is due").set_defaults(fn=cmd_tick)
+    sub.add_parser("status", help="row counts").set_defaults(fn=cmd_status)
+    f = sub.add_parser("features", help="build the feature table (or one slate with --as-of)")
+    f.add_argument("--as-of", help="YYYY-MM-DD: features for that date's scheduled games only")
+    f.add_argument("--refit-roles", action="store_true")
+    f.set_defaults(fn=cmd_features)
+    r = sub.add_parser("roles", help="name tags with Claude and review them")
+    rs = r.add_subparsers(dest="action", required=True)
+    lab = rs.add_parser("label", help="ask Claude to name tags and flag misplaced players (cached)")
+    lab.add_argument("--season")
+    lab.add_argument("--force", action="store_true")
+    rs.add_parser("show", help="tags, names, flags and your overrides")
+    rn = rs.add_parser("rename")
+    rn.add_argument("axis"); rn.add_argument("tag"); rn.add_argument("name")
+    ac = rs.add_parser("accept", help="accept LLM names (tag id or 'all')")
+    ac.add_argument("axis"); ac.add_argument("tag", nargs="?", default="all")
+    mv = rs.add_parser("move", help="move a player to another tag from today on")
+    mv.add_argument("player"); mv.add_argument("axis"); mv.add_argument("tag")
+    mv.add_argument("--note")
+    r.set_defaults(fn=cmd_roles)
+    e = sub.add_parser("eval", help="rolling evaluation of models on the harness")
+    e.add_argument("--stats", nargs="+", default=["pts", "pra", "reb", "ast", "fg3m", "stl", "blk"])
+    e.add_argument("--models", nargs="*")
+    e.add_argument("--start", default="2022-10-01")
+    e.add_argument("--description", default="baselines")
+    e.set_defaults(fn=cmd_eval)
+    a = sub.add_parser("ablate", help="drop one feature group at a time and measure the change")
+    a.add_argument("--model", default="glm", choices=["glm", "lgbm"])
+    a.add_argument("--stats", nargs="+", default=["pts", "pra", "reb", "ast"])
+    a.add_argument("--start", default="2024-10-01")
+    a.add_argument("--groups", nargs="*", help="groups to drop (default: every group; a+b drops both)")
+    a.add_argument("--fast", action="store_true", help="lgbm: refit every 6 months")
+    a.set_defaults(fn=cmd_ablate)
+    ag = sub.add_parser("agent", help="daily paper-betting agent, scorer and learning loop")
+    ags = ag.add_subparsers(dest="action", required=True)
+    run = ags.add_parser("run", help="run the agent for a slate now")
+    run.add_argument("--date", help="slate date YYYY-MM-DD (default: today ET)")
+    run.add_argument("--dry-run", action="store_true", help="record bets as dry (never on the bankroll)")
+    run.add_argument("--no-fetch", action="store_true", help="use stored schedule/lines/injuries only")
+    run.add_argument("--resume", help="resume a failed run by run_id")
+    ags.add_parser("score", help="settle finished paper bets").set_defaults()
+    nt = ags.add_parser("nightly", help="settle, then the weekly learning loop if due")
+    nt.add_argument("--force-weekly", action="store_true")
+    ags.add_parser("train", help="train champion models for the lined stats (first-time setup)")
+    ags.add_parser("status", help="bankroll, open bets, results, champions")
+    ag.set_defaults(fn=cmd_agent)
+    dsh = sub.add_parser("dashboard", help="open the dashboard in its own window (local server)")
+    dsh.add_argument("--no-open", action="store_true")
+    dsh.add_argument("--port", type=int, default=5180)
+    dsh.set_defaults(fn=lambda a: __import__("propscout.serve", fromlist=["main"]).main(a.port, not a.no_open))
+    sub.add_parser("export", help="refresh the dashboard's JSON snapshots").set_defaults(
+        fn=lambda a: print(__import__("propscout.export", fromlist=["export_all"]).export_all(db.connect(retry_seconds=120))))
+    args = p.parse_args(argv)
+    _setup_logging(args.verbose)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

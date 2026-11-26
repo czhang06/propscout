@@ -1,0 +1,305 @@
+"""Export JSON snapshots for the dashboard (dashboard/public/data/).
+
+The web app only reads these files, never the database, so it can't block the
+scheduled tick and can be hosted as a static site. Called after each agent run
+and nightly job, or by hand with `propscout export`.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import duckdb
+import joblib
+import numpy as np
+import pandas as pd
+
+from . import config
+
+log = logging.getLogger(__name__)
+OUT = config.ROOT / "dashboard" / "public" / "data"
+
+# Two readable stats per axis for the scatter (dot colour = GMM tag on all features).
+AXIS_VIEW = {
+    "scoring": {"x": "fg3a_rate", "y": "usg", "x_label": "3PA share of shots", "y_label": "Usage share"},
+    "playmaking": {"x": "ast_per_usg", "y": "tov36", "x_label": "Assists per possession used",
+                   "y_label": "Turnovers per 36"},
+    "rebounding": {"x": "oreb36", "y": "dreb36", "x_label": "Offensive rebounds per 36",
+                   "y_label": "Defensive rebounds per 36"},
+}
+ORDINAL_AXES = {"rebounding"}
+
+
+def _clean(x):
+    """JSON-safe: NaN/inf -> None, numpy -> python, timestamps -> ISO."""
+    if isinstance(x, dict):
+        return {k: _clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_clean(v) for v in x]
+    if isinstance(x, (np.integer,)):
+        return int(x)
+    if isinstance(x, (np.floating, float)):
+        return None if not math.isfinite(float(x)) else round(float(x), 4)
+    if isinstance(x, (pd.Timestamp, datetime, date)):
+        return None if pd.isna(x) else x.isoformat()
+    if x is pd.NaT or (not isinstance(x, (str, bytes)) and pd.api.types.is_scalar(x) and pd.isna(x)):
+        return None
+    return x
+
+
+def _write(name: str, data) -> None:
+    p = OUT / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(_clean(data), separators=(",", ":")), encoding="utf-8")
+    tmp.replace(p)
+
+
+def _records(df: pd.DataFrame) -> list[dict]:
+    return df.to_dict("records") if df is not None and not df.empty else []
+
+
+def _current_season(con) -> str:
+    return con.execute("SELECT max(season) FROM player_games").fetchall()[0][0]
+
+
+# ------------------------------------------------------------------ sections
+def clusters(con, season: str) -> dict:
+    from .features.roles import cluster, llm_label
+    models = joblib.load(cluster.MODEL_PATH)
+    prof = llm_label.season_profiles(con, season, min_minutes=150)
+    team = dict(con.execute("SELECT player_id, arg_max(team_abbr, game_date) FROM player_games WHERE season = ? "
+                            "GROUP BY 1", [season]).fetchall())
+    names = llm_label.tag_names(con)
+    descr = {(a, int(t)): (d, p) for a, t, d, p in con.execute(
+        "SELECT axis, tag_id, description, prop_implications FROM role_labels WHERE version = ?",
+        [models["version"]]).fetchall()}
+    flags = {(a, int(pid)): (int(s), r) for a, pid, s, r in con.execute(
+        "SELECT axis, player_id, suggested_tag, reason FROM role_flags WHERE version = ?", [models["version"]]).fetchall()}
+    ovr = {(a, int(pid)): int(t) for a, pid, t in con.execute(
+        "SELECT axis, player_id, tag_id FROM role_overrides WHERE version = ? ORDER BY created_at",
+        [models["version"]]).fetchall()}
+    out = {"season": season, "axes": {}}
+    for axis, m in models["axes"].items():
+        cols = m["cols"]
+        p = prof.dropna(subset=cols).copy()
+        proba = m["gmm"].predict_proba(m["scaler"].transform(p[cols].to_numpy()))[:, m["order"]]
+        p["tag"] = proba.argmax(axis=1)
+        p["conf"] = proba.max(axis=1)
+        view = AXIS_VIEW[axis]
+        players = []
+        for i, r in enumerate(p.itertuples()):
+            pid = int(r.player_id)
+            tag = ovr.get((axis, pid), int(r.tag))
+            fl = flags.get((axis, pid))
+            players.append({"id": pid, "name": r.player_name, "team": team.get(pid), "gp": int(r.gp),
+                            "mpg": r.min_pg, "x": getattr(r, view["x"]), "y": getattr(r, view["y"]),
+                            "tag": tag, "conf": float(r.conf), "probs": [float(v) for v in proba[i]],
+                            "pts": r.pts_pg, "reb": r.reb_pg, "ast": r.ast_pg,
+                            "flag": {"suggested": fl[0], "reason": fl[1]} if fl else None,
+                            "override": (axis, pid) in ovr})
+        out["axes"][axis] = {
+            **view, "ordinal": axis in ORDINAL_AXES, "features": cols,
+            "tags": [{"id": t, "name": names.get((axis, t), f"tag {t}"), "description": descr.get((axis, t), (None, None))[0],
+                      "props": descr.get((axis, t), (None, None))[1], "n": int((p["tag"] == t).sum()),
+                      "centre": {c: float(v) for c, v in m["centres"].iloc[t].items()}} for t in range(m["k"])],
+            "players": players,
+        }
+    return out
+
+
+def player_files(con, season: str, clusters_data: dict) -> int:
+    pids = {p["id"] for ax in clusters_data["axes"].values() for p in ax["players"]}
+    logs = con.execute("""SELECT player_id, game_date, opp_abbr, is_home, min, pts, reb, ast, pts + reb + ast AS pra,
+                                 fg3m, stl, blk FROM player_games WHERE season = ? ORDER BY game_date""", [season]).df()
+    has_feats = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name='features'").fetchall()[0][0]
+    form = con.execute("""SELECT player_id, game_date, pts_ewm12, reb_ewm12, ast_ewm12, pra_ewm12, min_ewm4,
+                                 tag_scoring, tag_playmaking, tag_rebounding, tag_consistency, tag_minutes
+                          FROM features WHERE season = ?""", [season]).df() if has_feats else pd.DataFrame()
+    comps = con.execute("""SELECT c.player_id, c.comp_id, c.rank, c.dist, arg_max(pg.player_name, pg.game_date) AS name
+                           FROM player_comparables c JOIN player_games pg ON pg.player_id = c.comp_id
+                           WHERE c.season = 'current' GROUP BY ALL ORDER BY c.player_id, c.rank""").df() \
+        if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name='player_comparables'").fetchall()[0][0] else pd.DataFrame()
+    preds = con.execute("""SELECT p.*, r.slate_date FROM predictions p JOIN agent_runs r USING (run_id)
+                           QUALIFY row_number() OVER (PARTITION BY p.game_id, p.player_id, p.stat ORDER BY p.seen_at DESC) = 1
+                           """).df()
+    bets = con.execute("SELECT * FROM paper_bets ORDER BY placed_at").df()
+    by_axis = {a: {p["id"]: p for p in ax["players"]} for a, ax in clusters_data["axes"].items()}
+    tag_names = {a: {t["id"]: t["name"] for t in ax["tags"]} for a, ax in clusters_data["axes"].items()}
+    n = 0
+    for pid in pids:
+        lg = logs[logs.player_id == pid]
+        fm = form[form.player_id == pid] if not form.empty else form
+        g = lg.merge(fm, on=["player_id", "game_date"], how="left") if not fm.empty else lg
+        info = next(by_axis[a][pid] for a in by_axis if pid in by_axis[a])
+        roles = {a: {"tag": by_axis[a][pid]["tag"], "name": tag_names[a].get(by_axis[a][pid]["tag"]),
+                     "conf": by_axis[a][pid]["conf"], "probs": by_axis[a][pid]["probs"],
+                     "flag": by_axis[a][pid]["flag"]} for a in by_axis if pid in by_axis[a]}
+        avg = lg[["min", "pts", "reb", "ast", "pra", "fg3m", "stl", "blk"]].mean().to_dict() if len(lg) else {}
+        l10 = lg.tail(10)[["min", "pts", "reb", "ast", "pra", "fg3m"]].mean().to_dict() if len(lg) else {}
+        _write(f"players/{pid}.json", {
+            "id": pid, "name": info["name"], "team": info["team"], "gp": info["gp"], "season": season,
+            "season_avg": avg, "last10_avg": l10, "roles": roles,
+            "games": _records(g.drop(columns=["player_id"])),
+            "comparables": _records(comps[comps.player_id == pid][["comp_id", "name", "rank", "dist"]]) if not comps.empty else [],
+            "predictions": _records(preds[preds.player_id == pid][["slate_date", "game_id", "stat", "book", "line",
+                                                                     "model_mean", "p_over_model", "p_over_fair",
+                                                                     "edge_over"]]),
+            "bets": _records(bets[bets.player_id == pid][["placed_at", "stat", "side", "line", "odds_american",
+                                                          "model_p", "market_p", "edge", "stake", "status", "pnl",
+                                                          "explanation", "dry_run"]]),
+        })
+        n += 1
+    return n
+
+
+def today(con) -> dict:
+    run = con.execute("SELECT * FROM agent_runs ORDER BY started_at DESC LIMIT 1").df()
+    if run.empty:
+        return {"run": None, "leans": [], "bets": []}
+    r = run.iloc[0]
+    path = config.DATA_DIR / "agent" / r["run_id"] / "predictions.parquet"
+    preds = pd.read_parquet(path) if path.exists() else pd.DataFrame()
+    leans = []
+    if not preds.empty:
+        p = preds.assign(abs_edge=preds["edge_over"].abs()).sort_values("abs_edge", ascending=False)
+        p = p.drop_duplicates(["game_id", "player_id", "stat"]).head(40)
+        leans = _records(p[["player_id", "player_name", "team_abbr", "opp_abbr", "tip_utc", "stat", "book", "line",
+                            "over_american", "under_american", "model_mean", "p_over_model", "p_over_fair",
+                            "edge_over"]])
+    bets = con.execute("SELECT * FROM paper_bets WHERE run_id = ? ORDER BY ev DESC", [r["run_id"]]).df()
+    return {"run": r.to_dict(), "leans": leans, "decisions": decisions(con, r["run_id"]),
+            "bets": _records(bets[["bet_id", "player_id", "player_name", "team_abbr", "opp_abbr", "tip_utc", "stat",
+                                   "side", "line", "odds_american", "model_mean", "model_p", "market_p", "edge", "ev",
+                                   "stake", "status", "explanation", "dry_run"]]) if not bets.empty else []}
+
+
+def decisions(con, run_id: str) -> list[dict]:
+    """Every prop the agent priced in a run, with what it decided and why, in plain words.
+
+    One row per (game, player, stat): the side/book the policy would consider first
+    (best expected value). The reason is the first policy rule that row fails, in the
+    order a reader would care about; rows with a paper bet are 'bet'.
+    """
+    from .agent.policy import Policy
+    from .eval.market import american_to_decimal
+    path = config.DATA_DIR / "agent" / run_id / "predictions.parquet"
+    if not path.exists():
+        return []
+    p = pd.read_parquet(path)
+    if p.empty:
+        return []
+    pol = Policy()
+    rows = []
+    for side in ("over", "under"):
+        s = p.copy()
+        s["side"] = side
+        s["model_p"] = s["p_over_model"] if side == "over" else 1 - s["p_over_model"]
+        s["market_p"] = s["p_over_fair"] if side == "over" else 1 - s["p_over_fair"]
+        s["odds"] = s["over_american"] if side == "over" else s["under_american"]
+        rows.append(s)
+    c = pd.concat(rows, ignore_index=True)
+    b = american_to_decimal(c["odds"]) - 1
+    c["edge"] = c["model_p"] - c["market_p"]
+    c["ev"] = c["model_p"] * b - (1 - c["model_p"])
+    best = c.sort_values("ev", ascending=False).drop_duplicates(["game_id", "player_id", "stat"])
+    bets = con.execute("SELECT game_id, player_id, stat, side, line, stake, odds_american, explanation, status "
+                       "FROM paper_bets WHERE run_id = ?", [run_id]).df()
+    bet_key = {(g, int(pl), s): r for g, pl, s, r in zip(bets["game_id"], bets["player_id"], bets["stat"],
+                                                         bets.to_dict("records"))}
+    out = []
+    for r in best.itertuples():
+        bet = bet_key.get((r.game_id, int(r.player_id), r.stat))
+        report_ok = bool(getattr(r, "report_ok", 0) or 0)
+        if bet:
+            decision, reason = "bet", "Clear edge over the no-vig market at a fair price."
+        elif (getattr(r, "min_ewm4", 0) or 0) < pol.min_proj_minutes:
+            decision, reason = "pass", f"Projected {r.min_ewm4:.0f} minutes: not a rotation player."
+        elif (getattr(r, "own_status_code", 0) or 0) > pol.max_own_status:
+            decision, reason = "pass", "Listed questionable or worse on the injury report."
+        elif pol.require_report and not report_ok:
+            decision, reason = "pass", "No injury report in force yet; waits for the run 60 minutes before tip-off."
+        elif r.edge > pol.max_edge:
+            decision, reason = "pass", "Edge too large to trust: the market likely knows something (often injury news)."
+        elif r.edge < pol.min_edge:
+            decision, reason = "pass", "Model and market roughly agree; no edge worth taking."
+        elif r.ev < pol.min_ev:
+            decision, reason = "pass", "The price is too short for the edge."
+        elif not (pol.p_min <= r.model_p <= pol.p_max):
+            decision, reason = "pass", "Probability too extreme to size safely."
+        else:
+            decision, reason = "pass", "Passed the rules but the daily stake cap or an earlier bet came first."
+        out.append({
+            "game_id": r.game_id, "tip_utc": r.tip_utc, "home": getattr(r, "home_abbr", None),
+            "away": getattr(r, "away_abbr", None), "player_id": int(r.player_id), "player_name": r.player_name,
+            "team": getattr(r, "team_abbr", None), "stat": r.stat, "line": float(r.line), "book": r.book,
+            "side": bet["side"] if bet else r.side, "odds": int(bet["odds_american"]) if bet else int(r.odds),
+            "model_mean": float(r.model_mean), "model_p": float(r.model_p), "market_p": float(r.market_p),
+            "edge": float(r.edge), "minutes": getattr(r, "min_ewm4", None), "recent_avg": getattr(r, f"{r.stat}_ewm12", None),
+            "decision": decision, "reason": reason, "stake": float(bet["stake"]) if bet else None,
+            "explanation": bet["explanation"] if bet else None, "status": bet["status"] if bet else None,
+        })
+    out.sort(key=lambda d: (d["tip_utc"], d["game_id"], d["decision"] != "bet", -abs(d["edge"])))
+    return out
+
+
+def bets_section(con) -> dict:
+    from .agent import scorer
+    ledger = con.execute("SELECT ts, event, amount, balance FROM bankroll_ledger ORDER BY ts, rowid").df()
+    bets = con.execute("SELECT * FROM paper_bets ORDER BY placed_at DESC").df()
+    keep = ["bet_id", "placed_at", "player_id", "player_name", "team_abbr", "opp_abbr", "stat", "side", "line",
+            "odds_american", "model_p", "market_p", "edge", "stake", "status", "actual", "pnl", "clv_p",
+            "line_move", "explanation", "dry_run", "policy_version"]
+    return {"summary": scorer.summary(con), "summary_dry": scorer.summary(con, dry=True),
+            "ledger": _records(ledger), "bets": _records(bets[keep]) if not bets.empty else []}
+
+
+def models_section(con) -> dict:
+    has = lambda t: con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = ?", [t]).fetchall()[0][0]
+    out: dict = {"main": None, "reliability": [], "ablations": [], "champions": [], "changelog": [], "hypotheses": []}
+    if has("eval_runs"):
+        run = con.execute("SELECT run_id, created_at, description FROM eval_runs WHERE description = 'phase4 main' "
+                          "ORDER BY created_at DESC LIMIT 1").fetchall()
+        if run:
+            rid = run[0][0]
+            res = con.execute("""SELECT model, stat, metric, value, ci_lo, ci_hi, n FROM eval_results
+                                 WHERE run_id = ? AND population = 'rotation' AND metric IN
+                                 ('nll', 'delta_nll', 'delta_nll_by_player', 'coverage80', 'pit_ks', 'crps', 'ae',
+                                  'syn_over_logloss')""", [rid]).df()
+            out["main"] = {"run_id": rid, "created_at": run[0][1], "results": _records(res)}
+            rel = con.execute("""SELECT model, stat, kind, bin_lo, n, mean_pred, observed FROM eval_reliability
+                                 WHERE run_id = ? AND population = 'rotation'""", [rid]).df()
+            out["reliability"] = _records(rel)
+    if has("eval_ablations"):
+        out["ablations"] = _records(con.execute("""SELECT * FROM eval_ablations QUALIFY run_id =
+            first_value(run_id) OVER (PARTITION BY model ORDER BY run_id DESC)""").df())
+    out["champions"] = _records(con.execute("SELECT version, stat, model_type, trained_through, trained_at, status "
+                                            "FROM model_registry WHERE status IN ('champion', 'active') ORDER BY stat").df())
+    out["changelog"] = _records(con.execute("SELECT * FROM changelog ORDER BY ts DESC LIMIT 30").df())
+    out["hypotheses"] = _records(con.execute("SELECT * FROM hypotheses ORDER BY created_at DESC LIMIT 20").df())
+    return out
+
+
+def export_all(con: duckdb.DuckDBPyConnection) -> dict:
+    season = _current_season(con)
+    cl = clusters(con, season)
+    _write("clusters.json", cl)
+    n_players = player_files(con, season, cl)
+    t = today(con)
+    _write("today.json", t)
+    b = bets_section(con)
+    _write("bets.json", b)
+    m = models_section(con)
+    _write("models.json", m)
+    from .agent import bankroll
+    meta = {"generated_at": datetime.now(timezone.utc).replace(tzinfo=None), "season": season,
+            "bankroll": bankroll.balance(con), "open_exposure": bankroll.open_exposure(con),
+            "n_players": n_players, "last_run": (t["run"] or {}).get("run_id"),
+            "games_in_db": con.execute("SELECT count(*) FROM games WHERE game_status = 3").fetchall()[0][0],
+            "player_games": con.execute("SELECT count(*) FROM player_games").fetchall()[0][0]}
+    _write("meta.json", meta)
+    log.info("dashboard export: %d players", n_players)
+    return meta
