@@ -42,6 +42,31 @@ def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) ->
               ON s.report_url = r.report_url AND s.team_abbr = r.team_abbr AND s.game_date = r.game_date::DATE
             WHERE r.report_utc >= r.cutoff - INTERVAL 24 HOUR
         """).df()
+        # No fresh report for this game (e.g. a day-ahead run, or "not yet submitted"):
+        # an unknown injury list is not an empty one. Fall back to the team's last known
+        # list (latest report before the cutoff, within 7 days), counting only players
+        # listed out or doubtful. report_ok stays 0, so the bet policy still waits for a
+        # fresh report; this only stops the model reading "unknown" as "nobody out".
+        have = st[st["status"] != "Not Yet Submitted"][["game_id", "team_abbr"]].drop_duplicates()
+        need = tg.merge(have, on=["game_id", "team_abbr"], how="left", indicator=True)
+        need = need[need["_merge"] == "left_only"].drop(columns="_merge")
+        if not need.empty:
+            con.register("_need", need)
+            try:
+                fb = con.execute("""
+                    WITH c AS (
+                        SELECT n.game_id, n.team_abbr, s.player_key, s.status, s.report_utc,
+                               max(s.report_utc) OVER (PARTITION BY n.game_id, n.team_abbr) AS latest
+                        FROM _need n JOIN injury_status s
+                          ON s.team_abbr = n.team_abbr AND s.report_utc <= n.cutoff
+                         AND s.report_utc >= n.cutoff - INTERVAL 7 DAY AND s.game_date <= n.game_date::DATE
+                         AND s.status <> 'Not Yet Submitted' AND s.player_key IS NOT NULL)
+                    SELECT DISTINCT game_id, team_abbr, 'fallback' AS report_url, player_key, status
+                    FROM c WHERE report_utc = latest AND status IN ('Out', 'Doubtful')
+                """).df()
+            finally:
+                con.unregister("_need")
+            st = pd.concat([st, fb], ignore_index=True)
     finally:
         con.unregister("_tg")
     return st
@@ -50,7 +75,7 @@ def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) ->
 def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     team_games = df[["game_id", "team_abbr", "game_date", "tip_utc"]].drop_duplicates(["game_id", "team_abbr"])
     st = report_statuses(con, team_games)
-    report_ok = st[st["status"] != "Not Yet Submitted"].groupby(["game_id", "team_abbr"]).size()
+    report_ok = st[(st["status"] != "Not Yet Submitted") & (st["report_url"] != "fallback")].groupby(["game_id", "team_abbr"]).size()
     status_map: dict[tuple, dict[str, str]] = defaultdict(dict)
     for gid, team, key, status in st[["game_id", "team_abbr", "player_key", "status"]].itertuples(index=False):
         if key:

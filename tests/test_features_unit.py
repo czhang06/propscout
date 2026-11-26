@@ -59,3 +59,23 @@ def test_opp_vs_tag_uses_only_earlier_dates():
     df2 = df.copy()
     df2.loc[3, "pts"] = -50.0                # changing the last game changes nothing at or before it
     assert opponent.opp_vs_tag(df2)[0]["opp_scoring_pts_r36"].equals(v)
+
+
+def test_injury_fallback_uses_last_known_list_but_not_report_ok():
+    from propscout import db
+    from propscout.features import availability
+    con = db.connect(":memory:")
+    # last known report (2 days before the game): one player out, one questionable
+    con.execute("INSERT INTO injury_reports VALUES ('r1', '2026-11-25 17:00', '2026-11-25 22:00', now()::TIMESTAMP, 2)")
+    con.execute("""INSERT INTO injury_status VALUES
+        ('r1', '2026-11-25 22:00', '2026-11-25', 'MIA@NYK', 'NYK', 'Anunoby, OG', 'oganunoby', 'Out', 'x'),
+        ('r1', '2026-11-25 22:00', '2026-11-25', 'MIA@NYK', 'NYK', 'Hart, Josh', 'joshhart', 'Questionable', 'x')""")
+    # a report printed AFTER the cutoff must never be used
+    con.execute("INSERT INTO injury_reports VALUES ('r2', '2026-11-27 20:00', '2026-11-28 01:00', now()::TIMESTAMP, 1)")
+    con.execute("""INSERT INTO injury_status VALUES
+        ('r2', '2026-11-28 01:00', '2026-11-27', 'MIA@NYK', 'NYK', 'Brunson, Jalen', 'jalenbrunson', 'Out', 'x')""")
+    tg = pd.DataFrame({"game_id": ["g1"], "team_abbr": ["NYK"], "game_date": [pd.Timestamp("2026-11-27")],
+                       "tip_utc": [pd.Timestamp("2026-11-28 00:30")]})
+    st = availability.report_statuses(con, tg)
+    assert set(st["player_key"]) == {"oganunoby"}            # out carries over; questionable and later reports don't
+    assert (st["report_url"] == "fallback").all()             # so report_ok stays 0 and no bet is placed on it
