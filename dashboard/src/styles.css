@@ -322,3 +322,6 @@ button.card:hover { border-color: #3a3a37; }
 @media (prefers-reduced-motion: reduce) {
   .rolemap .dot, .rolemap .terr, .rolemap .maplabel, .rolemap .locate { transition: none; animation: none; }
 }
+
+.prob-labels .dot-model { display: inline-block; width: 7px; height: 7px; margin: 0 3px 0 6px; vertical-align: 1px; }
+.prob-labels .tick-market { display: inline-block; width: 2px; height: 10px; background: var(--ink); margin: 0 4px 0 12px; vertical-align: -1px; }

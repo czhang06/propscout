@@ -11,18 +11,18 @@ const LEAN = 0.04, MAX_EDGE = 0.15;
 const isLean = (d: Decision) => d.decision === "pass" && d.edge >= LEAN && d.edge <= MAX_EDGE;
 
 /** Model vs market probability for the side the agent considered, on one 0-100% track. */
-function ProbBar({ model, market }: { model: number; market: number }) {
+function ProbBar({ model, market, side }: { model: number; market: number; side: string }) {
   const lo = Math.min(model, market), hi = Math.max(model, market);
   return (
-    <div className="prob" aria-label={`model ${fmt.pct(model, 0)}, market ${fmt.pct(market, 0)}`}>
+    <div className="prob" aria-label={`chance the ${side} hits: model ${fmt.pct(model, 0)}, market ${fmt.pct(market, 0)}`}>
       <div className="prob-track">
         <div className="prob-gap" style={{ left: `${lo * 100}%`, width: `${(hi - lo) * 100}%` }} />
         <div className="prob-market" style={{ left: `${market * 100}%` }} />
         <div className="prob-model" style={{ left: `${model * 100}%` }} />
       </div>
       <div className="prob-labels">
-        <span>model <b>{fmt.pct(model, 0)}</b></span>
-        <span>market {fmt.pct(market, 0)}</span>
+        <span>Chance the {side} hits: <span className="dot-model" /> model <b>{fmt.pct(model, 0)}</b>
+          <span className="tick-market" /> market {fmt.pct(market, 0)}</span>
       </div>
     </div>
   );
@@ -40,7 +40,7 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
             <span className="muted"> · {fmt.odds(d.odds)}</span>
           </div>
         </div>
-        <ProbBar model={d.model_p} market={d.market_p} />
+        <ProbBar model={d.model_p} market={d.market_p} side={d.side} />
         <div className="drow-verdict">
           {d.decision === "bet"
             ? <span className="badge bet">Bet {fmt.n(d.stake, 1)}u</span>
