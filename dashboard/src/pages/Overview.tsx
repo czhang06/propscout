@@ -2,6 +2,73 @@ import { Loading, Page, Tile } from "../components";
 import { STAT_NAME, fmt, useData } from "../lib";
 import type { Bets, Meta, Models, Today } from "../types";
 
+const RUN_KIND: Record<string, string> = {
+  pick: "Pick run", dry: "Practice run", manual: "Manual run",
+};
+const RUN_NOTE: Record<string, string> = {
+  pick: "Runs automatically about an hour before each game, once the injury report is out. Bets placed here count.",
+  dry: "A test run: it goes through every step but its bets don't touch the bankroll.",
+  manual: "Started by hand.",
+};
+const slateDay = (s: string) => new Date(s.slice(0, 10) + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+
+/** The agent's most recent check of the slate, in plain words. */
+function LatestRun({ today }: { today: Today | null | undefined }) {
+  const run = today?.run;
+  if (!run) return <><h2>Agent's latest check</h2><div className="muted">The agent hasn't run yet.</div></>;
+  const ds = today?.decisions ?? [];
+  // Why it passed: the most common reason among the props it didn't bet.
+  const reasons = new Map<string, number>();
+  ds.filter((d) => d.decision === "pass").forEach((d) => reasons.set(d.reason, (reasons.get(d.reason) ?? 0) + 1));
+  const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
+  const biggest = [...ds].sort((a, b) => b.edge - a.edge).slice(0, 5);
+  return (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+        <h2 style={{ margin: 0 }}>Agent's latest check</h2>
+        <a className="muted small" href="#/today">All decisions →</a>
+      </div>
+      <div className="explain" style={{ marginTop: 6 }}>
+        <strong>{RUN_KIND[run.run_type] ?? "Run"}</strong> for games on {slateDay(run.slate_date)}, checked {fmt.time(run.started_at)}.{" "}
+        <span className="muted">{RUN_NOTE[run.run_type] ?? ""}</span>
+      </div>
+      <div className="grid g3" style={{ marginTop: 14 }}>
+        <div><div style={{ fontSize: 20 }}>{run.n_games}</div><div className="muted small">games on the slate</div></div>
+        <div><div style={{ fontSize: 20 }}>{ds.length || run.n_predictions}</div><div className="muted small">props the model priced</div></div>
+        <div><div style={{ fontSize: 20 }}>{run.n_bets}</div><div className="muted small">paper bets placed</div></div>
+      </div>
+      {run.n_bets === 0 && top && (
+        <div className="notice" style={{ marginTop: 14 }}>
+          <strong>Why no bets:</strong> {top[1]} of {ds.length} props were passed because: {top[0].replace(/.$/, "").toLowerCase()}.
+        </div>
+      )}
+      {biggest.length > 0 && (
+        <>
+          <div className="explain" style={{ marginTop: 16 }}>Where the model disagrees most with the market:</div>
+          <table className="t" style={{ marginTop: 6 }}>
+            <thead><tr><th>Player</th><th>Prop</th><th className="num">Model expects</th><th className="num">Chance: market → model</th><th>Decision</th></tr></thead>
+            <tbody>
+              {biggest.map((d, i) => (
+                <tr key={i} className="link" onClick={() => (window.location.hash = `#/player/${d.player_id}`)}>
+                  <td>{d.player_name}</td>
+                  <td>{d.side === "over" ? "Over" : "Under"} {d.line} {STAT_NAME[d.stat]?.toLowerCase()}</td>
+                  <td className="num">{fmt.n(d.model_mean)}</td>
+                  <td className="num">{fmt.pct(d.market_p, 0)} → {fmt.pct(d.model_p, 0)}</td>
+                  <td className={d.decision === "bet" ? "" : "muted"} title={d.reason}>{d.decision === "bet" ? "Bet" : "Pass"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="muted small" style={{ marginTop: 8 }}>
+            Very large gaps usually mean the model is missing news (often injuries), which is why bets need an injury report and an edge under 15%.
+            Hover "Pass" for the reason.
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
 export default function Overview() {
   const meta = useData<Meta>("meta").data;
   const bets = useData<Bets>("bets").data;
@@ -27,7 +94,11 @@ export default function Overview() {
         <Tile label="Beats the baseline" value={`${wins} / 7`} sub="stats where LightGBM is clearly better (95% CI)" />
       </div>
 
-      <div className="grid g2 section">
+      <div className="card section">
+        <LatestRun today={today} />
+      </div>
+
+      <div className="section">
         <div className="card">
           <h2>How it works</h2>
           <ol className="explain" style={{ paddingLeft: 18, margin: 0, lineHeight: 1.8 }}>
@@ -38,28 +109,6 @@ export default function Overview() {
             <li>Claude explains each bet using only numbers the code computed; a checker rejects anything else.</li>
             <li>Nightly: settle bets and measure closing-line value. Weekly: retrain; a challenger replaces the champion only if clearly better.</li>
           </ol>
-        </div>
-        <div className="card">
-          <h2>Latest run</h2>
-          {today?.run ? (
-            <>
-              <div className="muted small">{today.run.run_id} · {fmt.time(today.run.started_at)}</div>
-              <div className="grid g3" style={{ marginTop: 14 }}>
-                <div><div className="muted small">Games</div><div style={{ fontSize: 20 }}>{today.run.n_games}</div></div>
-                <div><div className="muted small">Lines priced</div><div style={{ fontSize: 20 }}>{today.run.n_predictions}</div></div>
-                <div><div className="muted small">Paper bets</div><div style={{ fontSize: 20 }}>{today.run.n_bets}</div></div>
-              </div>
-              <div className="explain">Biggest disagreements with the market:</div>
-              <table className="t" style={{ marginTop: 6 }}><tbody>
-                {today.leans.slice(0, 5).map((l, i) => (
-                  <tr key={i} className="link" onClick={() => (window.location.hash = `#/player/${l.player_id}`)}>
-                    <td>{l.player_name}</td><td className="muted">{STAT_NAME[l.stat]} {l.line}</td>
-                    <td className="num">{fmt.n(l.model_mean)}</td><td className="num">{fmt.signedPct(l.edge_over, 0)}</td>
-                  </tr>
-                ))}
-              </tbody></table>
-            </>
-          ) : <div className="muted">No agent run yet.</div>}
         </div>
       </div>
       <div className="muted small section">
