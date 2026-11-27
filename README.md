@@ -1,0 +1,164 @@
+# PropScout
+
+PropScout predicts the full distribution of an NBA player's box-score stats for one game (points, rebounds, assists, PRA and more), compares it with sportsbook prop lines, and runs an agent that places **paper bets** every day against a virtual bankroll. The agent re-checks its own models every week and only replaces one when a challenger is clearly better on recent games.
+
+**Paper bets only.** No real money is wagered, and nothing in this repo can place a real bet. Paper bets at the logged market odds measure the same thing a real bettor cares about (return and beating the closing line), without the risk.
+
+**Status (2026-11-26):** the model side is built and evaluated on past games. The betting side has no settled results yet; the first live pick runs are on 2026-11-27. So this write-up can say how well the model predicts stats, but **not yet whether it beats the market**. That section is left open on purpose, and gets filled in once a few hundred bets have settled.
+
+## What it does
+
+1. **Ingest.** Six seasons of box scores (2021-22 on), schedules and the official NBA injury reports, via `nba_api`. A line logger snapshots player-prop lines (SharpAPI free tier) several times a day: a morning open, a pick-time line and a close about 10 minutes before tip. A Windows scheduled task ("PropScout Tick") runs every 10 minutes.
+2. **Features.** 240 features in 11 groups, all computed **as of 60 minutes before tip** (the cutoff), so a feature can never use information from after the bet would have been placed.
+3. **Models.** Each model returns a probability for every possible stat value (0, 1, 2, ...), not just a point estimate. P(over the line) comes from that distribution.
+4. **Agent.** A LangGraph workflow runs at each pick window: load the slate, fetch injuries and lines, build features, predict, apply the betting policy, write explanations, and save a report.
+5. **Learning loop.** Nightly settlement, then a weekly check: champion vs challenger models, probability recalibration, and an LLM retrospective that may only *propose* hypotheses.
+6. **Dashboard.** A local React app: today's decisions, player clusters, bets and model history.
+
+## Features
+
+| Group | Examples |
+|---|---|
+| form | last 3/5/10/15 averages, EWMAs at several half-lives, rolling median and spread, trend |
+| rates | per-36 and per-100 rates, shot profile (3PA rate, FT rate) |
+| minutes | projected minutes, starter rate, minutes spread, DNPs |
+| variance | each player's own dispersion for each stat |
+| context | rest days, back-to-backs, 3-in-4, travel distance, altitude, home/away |
+| pace | team and opponent pace |
+| opponent | opponent defence and rebounding rates |
+| opp_by_role | how this opponent does against players with the same role tag |
+| injuries | rotation minutes and usage of teammates listed out, plus each player's learned sensitivity to missing teammates |
+| roles | role tags (below) |
+| comparables | how similar players did against tonight's opponent |
+
+**Role tags.** Instead of positions, each player gets one tag per axis of how a prop line is produced: scoring, playmaking, rebounding, consistency, minutes security and context dependence. Each axis has its own Gaussian mixture, fit only on the 2021-22 warm-up season (which is then excluded from evaluation, so later tags can't leak). Claude names each tag and flags players who look misplaced; a human override table sits on top.
+
+**Leakage tests.** `pytest -m slow` rebuilds features with future games poisoned and checks nothing changes at or before the cutoff. A unit test does the same for the injury fallback (below).
+
+## How it's evaluated
+
+- **Rolling monthly splits** from 2022-10: train on everything before a month, test on that month, move forward. Splits are by date only.
+- **Population:** rotation players (recent minutes of 20 or more), since books only post props for them.
+- **Main metric:** negative log likelihood (NLL) of the actual stat under the predicted distribution. Lower is better. Also CRPS, PIT calibration and 80% interval coverage.
+- **Confidence intervals:** every model-vs-baseline difference has a bootstrap CI, resampled both by date and by player; the wider of the two is reported. A difference only counts if the CI excludes zero.
+- **Baseline:** `baseline_recent_avg`, a negative binomial centred on the player's recent weighted average.
+
+## Results: predicting the stat
+
+| Stat | Baseline NLL | GLM vs baseline | LightGBM vs baseline | LightGBM 80% coverage | Median-line log loss (baseline → LightGBM) |
+|---|---|---|---|---|---|
+| Points | 3.286 | -0.001 [-0.007, +0.006] | -0.024 [-0.030, -0.018] | 78.8% | 0.692 → 0.676 |
+| Rebounds | 2.325 | -0.033 [-0.038, -0.028] | -0.037 [-0.043, -0.033] | 80.2% | 0.686 → 0.678 |
+| Assists | 1.998 | -0.031 [-0.036, -0.027] | -0.034 [-0.038, -0.029] | 80.1% | 0.683 → 0.670 |
+| PRA | 3.557 | -0.012 [-0.019, -0.005] | -0.037 [-0.043, -0.031] | 79.9% | 0.693 → 0.671 |
+| 3PM | 1.514 | -0.011 [-0.015, -0.008] | -0.018 [-0.021, -0.015] | 80.0% | 0.627 → 0.618 |
+| Steals | 1.262 | -0.011 [-0.013, -0.009] | -0.009 [-0.011, -0.007] | 80.4% | 0.669 → 0.663 |
+| Blocks | 0.927 | -0.012 [-0.014, -0.009] | -0.009 [-0.012, -0.006] | 80.3% | 0.606 → 0.598 |
+
+NLL per game on rotation players, 850 rolling monthly splits from 2022-10. Negative differences are better than the baseline; brackets are 95% bootstrap CIs (the wider of the by-date and by-player intervals). "Median-line log loss" scores P(over) on a synthetic line at each player's own predicted median; 0.693 is a coin flip.
+
+LightGBM beats the baseline on all seven stats, with every CI excluding zero. Its 80% intervals contain the actual value 79-80% of the time, so its uncertainty is about right. The GLM beats the baseline on six of seven.
+
+These gains are real but small. An NLL improvement of 0.01-0.04 per game is what a few percent better probability looks like. On synthetic lines at each player's own median, log loss for points goes from 0.692 (a coin flip) to 0.676. That is a model that knows something, not one that will obviously beat a sportsbook, which has the same information and more.
+
+### Ablations: which feature groups matter
+
+Each group was dropped in turn and the model re-evaluated. A positive number means the model got worse without the group, so the group helps.
+
+| Group dropped | LightGBM pts | pra | reb | ast | GLM pts | pra | reb | ast |
+|---|---|---|---|---|---|---|---|---|
+| injuries | +10.3 ✓ | +11.6 ✓ | +3.0 ✓ | +5.5 ✓ | +4.7 ✓ | +5.5 ✓ | +0.5 | +2.5 ✓ |
+| minutes | +3.2 ✓ | +4.2 ✓ | +1.8 ✓ | +1.0 | +1.3 ✓ | +1.5 ✓ | +3.0 ✓ | +3.3 ✓ |
+| form | +2.5 ✓ | +3.4 ✓ | +0.6 | +3.2 ✓ | +1.5 ✓ | +5.7 ✓ | +0.1 | +1.4 ✓ |
+| rates | +0.4 | -0.1 | -0.4 | -0.6 | +1.7 ✓ | +1.6 ✓ | +1.6 ✓ | +1.5 ✓ |
+| variance | -0.5 | -0.8 | -0.4 | -0.1 | +0.2 ✓ | +0.1 ✓ | +0.7 ✓ | +0.5 ✓ |
+| opponent | +1.4 ✓ | +1.1 | -0.3 | -0.0 | +0.0 | +0.1 | +0.2 | +0.2 |
+| opp_by_role | +0.1 | -0.8 | -0.4 | -0.4 | +0.6 ✓ | +0.6 ✓ | +0.5 ✓ | +0.3 ✓ |
+| pace | +0.1 | -0.8 | -0.5 | -0.8 | -0.2 | -0.2 | -0.2 ✗ | -0.3 ✗ |
+| context | +0.3 | -0.4 | -0.3 | +0.0 | -1.1 ✗ | -1.5 ✗ | -0.5 ✗ | +0.2 |
+| comparables | +0.0 | -0.2 | -1.0 ✗ | -0.4 | +0.2 ✓ | +0.0 | -0.1 | +0.1 |
+
+NLL change when the group is removed, in thousandths per game. ✓ = the group helps (CI above zero), ✗ = the group hurts (CI below zero), no mark = no clear effect.
+
+- **Injuries is the biggest group for both models.** Knowing who is out tonight, and how much each player gains when teammates sit, matters more than anything else.
+- **Minutes and form** come next, as you'd expect.
+- **Comparables did not help LightGBM** (no clear effect on points, PRA or assists, and it hurt rebounds), so the LightGBM champions leave them out. The GLM keeps them: they help points there, though only just.
+- **Context (rest, travel, altitude) hurts the GLM** on points, PRA and rebounds, but is neutral in LightGBM. The likely reason is that a linear model applies these effects to everyone, while the trees can mostly ignore them.
+- **Role-matched opponent defence helps the GLM** on every stat but adds nothing to LightGBM, which can find those interactions itself.
+
+## The betting policy
+
+Policy v2, applied to each priced prop:
+
+- Edge (model P minus no-vig market P) between **4% and 15%**. Edges above 15% are treated as a sign of missing information, not as an opportunity.
+- An injury report must be **in force** for the game. Day-ahead runs therefore never bet.
+- The player must project for 20+ minutes and not be listed questionable or worse.
+- Stakes are **quarter Kelly**, capped at 2% of the bankroll per bet and 10% per day. The bankroll starts at 1000 virtual units.
+
+Every decision, including each prop that was *not* bet, is saved with a plain-language reason, and the dashboard shows them.
+
+**Explanations.** Claude (Opus 5.5) writes one or two sentences per bet from a fixed set of facts: the projection, the market probability and the GLM's biggest adjustments. A guard checks that every number in the text appears in those facts; if one doesn't, the explanation falls back to a template. The LLM never chooses bets.
+
+## Self-improvement, and its limits
+
+- **Champion/challenger.** Weekly, each challenger is scored against the champion on the last 8 weeks. It is promoted only if the upper end of the CI on the NLL difference is below zero. Otherwise the champion is refit on newer data with the same config. A test checks that a worse challenger is never promoted.
+- **Recalibration.** An isotonic map from model P to observed hit rate, fit on settled lines. It is switched on only if it improves log loss on a later holdout, with the CI below zero.
+- **Retrospective.** After 50+ settled bets, Claude looks at results by segment (stat, side, edge size, rest) and proposes hypotheses. They are stored as `proposed` and change nothing until tested with the harness.
+- **Changelog.** Every champion change, recalibration and hypothesis is logged with its evidence.
+
+## A bug worth describing: the under bias
+
+The first day-ahead dry run leaned **under on 85% of points and PRA props**. The cause was not the model. In a day-ahead run no injury report is in force yet, so "rotation minutes of teammates out" read **zero for every player**. The model had learned, correctly, that teammates being out means more scoring, so a zero pulled every projection down about 5%. With the real report in place, the model's average points prediction on recent games was 13.73 against 13.72 actual.
+
+The fix: when there's no fresh report, use the team's **last known list of players out or doubtful** from the previous seven days, from reports printed before the cutoff only. The "report in force" flag stays off, so the policy still won't bet without a fresh report. After the fix, the average P(over) for points on the next day-ahead slate went from 42% to 46% (market: 50%).
+
+A smaller under lean of about 4 points of probability remains on points and PRA. It no longer comes from missing data. One explanation is that books shade popular overs, which would make a model calibrated to real outcomes lean under, and that would be an edge rather than a bug. Settled lines will show which.
+
+## Betting results
+
+**Not yet available.** The first live pick runs are on 2026-11-27. Until a few hundred bets have settled, any return figure is noise, and this section will report:
+
+- return on stake with a bootstrap CI,
+- closing line value (did the line move toward the bet after it was placed?),
+- calibration of model P against results on the actual lines bet,
+- whether the remaining under lean holds up against settled lines.
+
+## Limitations
+
+- **One line source** (SharpAPI's free tier, two books). Some props are missed, and the "no-vig market P" is only as good as those two books.
+- **No historical lines.** Market features and the market evaluation start from the day the line logger began, so there's no backtest of the betting policy on past seasons.
+- **No historical spreads or totals**, so blowout risk and implied team totals are missing from the model.
+- **Small edges.** The model improvements over the baseline are real but small, and books have the same public information.
+- **Headshots** on the dashboard come from the NBA's CDN; their usage rights need checking before any public hosting.
+
+## Running it
+
+```powershell
+cd propscout
+.venv\Scripts\activate
+propscout features            # rebuild the feature table
+propscout eval                # rolling evaluation vs the baseline
+propscout ablate              # feature-group ablations
+propscout agent run --dry-run # one agent run without touching the bankroll
+propscout agent status        # bankroll, results and current champions
+propscout dashboard           # local dashboard at http://127.0.0.1:5180
+pytest                        # fast tests; pytest -m slow for leakage tests
+```
+
+API keys (`SHARPAPI_KEY`, `ANTHROPIC_API_KEY`) go in `.env`, which is git-ignored.
+
+## Layout
+
+```
+propscout/
+  ingest/      box scores, schedules, injury reports, line logger
+  features/    as-of feature pipeline, role tags, availability
+  models/      baselines, GLM (Poisson / negative binomial), LightGBM
+  eval/        rolling harness, metrics, ablations, market evaluation
+  agent/       LangGraph workflow, policy, explanations, bankroll, scorer
+  learn/       registry, champion/challenger, recalibration, retrospective
+  export.py    JSON snapshots for the dashboard
+  serve.py     local dashboard server
+dashboard/     React + Vite frontend
+tests/
+```

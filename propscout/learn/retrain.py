@@ -24,7 +24,8 @@ log = logging.getLogger(__name__)
 
 # Challengers worth trying, informed by the Phase 4 ablations.
 CHALLENGERS = [
-    ("lgbm", {"exclude_groups": ["comparables"]}),  # comparables showed no gain, slight harm on reb
+    ("lgbm", {"exclude_groups": ["comparables"]}),  # the default champion: no comparables
+    ("lgbm", {}),                                   # comparables back in, in case they start to help
     ("glm", {}),
 ]
 HOLDOUT_WEEKS = 8

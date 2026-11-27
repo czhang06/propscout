@@ -25,6 +25,9 @@ log = logging.getLogger(__name__)
 
 MODEL_DIR = config.DATA_DIR / "models"
 LINED_STATS = ("pts", "reb", "ast", "pra")  # the markets SharpAPI logs
+# Default champion config. Phase 4 ablations: dropping comparables from LightGBM had no
+# clear effect on pts/pra/ast and improved reb, so the champion leaves them out.
+CHAMPION_CONFIG = {"exclude_groups": ["comparables"]}
 
 
 def load_groups(con: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
@@ -101,7 +104,8 @@ def bootstrap_champions(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, sta
     groups = load_groups(con)
     out = []
     for stat in stats:
-        v = train_and_register(con, feats, stat, model_type, status="challenger", groups=groups)
+        cfg = CHAMPION_CONFIG if model_type == "lgbm" else {}
+        v = train_and_register(con, feats, stat, model_type, cfg, status="challenger", groups=groups)
         set_champion(con, v, "initial champion (Phase 4 harness winner)",
                      {"source": "phase 4 eval: lgbm beat baseline on all 7 stats"})
         g = train_and_register(con, feats, stat, "glm", status="explainer", groups=groups)
