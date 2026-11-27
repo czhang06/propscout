@@ -120,7 +120,7 @@ export default function Today() {
           <div className="summary">
             <div className={counts.bets ? "hot" : ""}><b>{counts.bets}</b><span>paper {counts.bets === 1 ? "bet" : "bets"}</span></div>
             <div><b>{counts.leans}</b><span>leans</span></div>
-            <div><b>{all.length}</b><span>props priced, {new Set(all.map((d) => d.game_id)).size} games</span></div>
+            <div><b>{all.length}</b><span>props priced in {new Set(all.map((d) => d.game_id)).size} games</span></div>
             <div><b>{nextRun ? fmt.time(new Date(nextRun).toISOString()).replace(/^.*?, /, "") : "-"}</b><span>{nextRun ? "next pick run" : "no more runs today"}</span></div>
           </div>
           <p className="muted small" style={{ margin: "-18px 0 24px" }}>

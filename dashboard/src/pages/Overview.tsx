@@ -34,10 +34,10 @@ function LatestRun({ today }: { today: Today | null | undefined }) {
         <a className="muted small" href="#/today">All decisions →</a>
       </div>
       <div className="explain" style={{ marginTop: 6 }}>
-        <strong>{RUN_KIND[run.run_type] ?? "Run"}</strong> for games on {slateDay(run.slate_date)}, checked {fmt.time(run.started_at)}.{" "}
+        <strong>{RUN_KIND[run.run_type] ?? "Run"}</strong> for games on {slateDay(run.slate_date)}, checked {fmt.time(run.started_at).replace(/\.$/, "")}.{" "}
         <span className="muted">{RUN_NOTE[run.run_type] ?? ""}</span>
       </div>
-      <div className="grid g3" style={{ marginTop: 14 }}>
+      <div className="grid g3 runstats" style={{ marginTop: 14 }}>
         <div><div style={{ fontSize: 20 }}>{run.n_games}</div><div className="muted small">games on the slate</div></div>
         <div><div style={{ fontSize: 20 }}>{ds.length || run.n_predictions}</div><div className="muted small">props the model priced</div></div>
         <div><div style={{ fontSize: 20 }}>{run.n_bets}</div><div className="muted small">paper bets placed</div></div>
@@ -133,7 +133,7 @@ export default function Overview() {
       </div>
       <div className="muted small section">
         Data: {meta.player_games.toLocaleString()} player-games · {meta.games_in_db.toLocaleString()} games · season {meta.season} ·
-        exported {fmt.time(meta.generated_at)}. Paper bets only; nothing here is a wager or advice.
+        exported {fmt.time(meta.generated_at).replace(/\.$/, "")}. Paper bets only; nothing here is a wager or advice.
       </div>
     </Page>
   );
