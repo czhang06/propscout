@@ -10,6 +10,8 @@ const MODEL_LABEL: Record<string, string> = {
 };
 const MODEL_COLOR: Record<string, string> = { lgbm_nb: "var(--c1)", glm_poisson_nb2: "var(--c2)", baseline_recent_avg_nb: "var(--c3)" };
 
+const MODEL_NAME: Record<string, string> = { lgbm: "LightGBM (gradient-boosted trees)", glm: "Regression (GLM)" };
+
 export default function Models() {
   const { data, error } = useData<M>("models");
   const [stat, setStat] = useState("pts");
@@ -69,18 +71,19 @@ export default function Models() {
       <div className="grid g2 section">
         <div className="card">
           <h2>Champions</h2>
-          <table className="t"><tbody>
+          <div className="tablewrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)"><table className="t"><tbody>
             {data.champions.map((c) => (
-              <tr key={c.version}><td>{STAT_NAME[c.stat] ?? c.stat}</td><td className="muted mono small">{c.version}</td>
-                <td className="num muted">{fmt.date(c.trained_through)}</td></tr>
+              <tr key={c.version} title={c.version}><td>{STAT_NAME[c.stat] ?? c.stat}</td>
+                <td>{MODEL_NAME[c.model_type] ?? c.model_type}</td>
+                <td className="num muted">data through {fmt.date(c.trained_through)}</td></tr>
             ))}
-          </tbody></table>
+          </tbody></table></div>
         </div>
         <div className="card">
           <h2>Changelog</h2>
           {data.changelog.length ? data.changelog.slice(0, 8).map((c, i) => (
             <div key={i} className="small" style={{ padding: "6px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
-              <span className="muted">{fmt.date(c.ts)} · {c.kind}</span><div style={{ color: "var(--ink-2)" }}>{c.detail}</div>
+              <span className="muted">{fmt.date(c.ts)} · {STAT_NAME[c.subject?.split("-")[0]] ?? c.kind}</span><div style={{ color: "var(--ink-2)" }}>{c.detail}</div>
             </div>
           )) : <div className="muted">No changes yet.</div>}
         </div>

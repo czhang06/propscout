@@ -43,6 +43,21 @@ FEATURE_LABELS = {
     "pf36": "Fouls per 36", "mpg": "Minutes per game", "start_rate": "Share of games started",
 }
 N_SIMILAR = 6
+_EXTRA_LABELS = {"pts_cv": "points game-to-game variation", "min_pg": "minutes per game", "pts_pg": "points per game",
+                 "reb_pg": "rebounds per game", "ast_pg": "assists per game", "fg3m_pg": "threes per game"}
+
+
+def _plain(text: str | None) -> str | None:
+    """Swap internal stat names the LLM sometimes quotes ("start_rate ~0.25", "pf36 ~4.1")
+    for the readable labels the rest of the page uses."""
+    import re
+    if not text:
+        return text
+    labels = {**FEATURE_LABELS, **_EXTRA_LABELS}
+    for key in sorted(labels, key=len, reverse=True):
+        pat = r"\bts\b(?=\s*[~=(:]|\s+\d)" if key == "ts" else rf"\b{re.escape(key)}\b"
+        text = re.sub(pat, labels[key][:1].lower() + labels[key][1:], text)
+    return text
 
 
 def _similarity_map(Z: np.ndarray, ids: np.ndarray, previous: dict[int, tuple[float, float]] | None = None) -> np.ndarray:
@@ -172,8 +187,9 @@ def clusters(con, season: str) -> dict:
             **view, "ordinal": axis in ORDINAL_AXES, "features": cols,
             "families": ([{"id": f, "name": fam_names.get(f, f"family {f + 1}")} for f in sorted(set(fams))]
                          if fams else None),
-            "tags": [{"id": t, "name": names.get((axis, t), f"tag {t}"), "description": descr.get((axis, t), (None, None))[0],
-                      "props": descr.get((axis, t), (None, None))[1], "n": int((p["tag"] == t).sum()),
+            "tags": [{"id": t, "name": names.get((axis, t), f"tag {t}"),
+                      "description": _plain(descr.get((axis, t), (None, None))[0]),
+                      "props": _plain(descr.get((axis, t), (None, None))[1]), "n": int((p["tag"] == t).sum()),
                       "family": fams[t] if fams else None,
                       "centre": {c: float(v) for c, v in m["centres"].iloc[t].items()}} for t in range(m["k"])],
             "players": players,
@@ -297,24 +313,31 @@ def decisions(con, run_id: str) -> list[dict]:
     for r in best.itertuples():
         bet = bet_key.get((r.game_id, int(r.player_id), r.stat))
         report_ok = bool(getattr(r, "report_ok", 0) or 0)
-        if bet:
-            decision, reason = "bet", "Clear edge over the no-vig market at a fair price."
-        elif (getattr(r, "min_ewm4", 0) or 0) < pol.min_proj_minutes:
-            decision, reason = "pass", f"Projected {r.min_ewm4:.0f} minutes: not a rotation player."
-        elif (getattr(r, "own_status_code", 0) or 0) > pol.max_own_status:
-            decision, reason = "pass", "Listed questionable or worse on the injury report."
-        elif pol.require_report and not report_ok:
-            decision, reason = "pass", "No injury report in force yet; waits for the run 60 minutes before tip-off."
-        elif r.edge > pol.max_edge:
-            decision, reason = "pass", "Edge too large to trust: the market likely knows something (often injury news)."
+        # Every rule the prop fails, in the order a reader cares about. The first is "the"
+        # reason; the rest matter too (a prop waiting for the injury report may also have an
+        # edge above the cap, so it would still be passed once the report arrives).
+        fails = []
+        if (getattr(r, "min_ewm4", 0) or 0) < pol.min_proj_minutes:
+            fails.append(f"Projected {r.min_ewm4:.0f} minutes: not a rotation player.")
+        if (getattr(r, "own_status_code", 0) or 0) > pol.max_own_status:
+            fails.append("Listed questionable or worse on the injury report.")
+        if pol.require_report and not report_ok:
+            fails.append("No injury report in force yet; waits for the run 60 minutes before tip-off.")
+        if r.edge > pol.max_edge:
+            fails.append("Edge above the 15% cap: too large to trust, the market likely knows something (often injury news).")
         elif r.edge < pol.min_edge:
-            decision, reason = "pass", "Model and market roughly agree; no edge worth taking."
+            fails.append("Model and market roughly agree; no edge worth taking.")
         elif r.ev < pol.min_ev:
-            decision, reason = "pass", "The price is too short for the edge."
-        elif not (pol.p_min <= r.model_p <= pol.p_max):
-            decision, reason = "pass", "Probability too extreme to size safely."
+            fails.append("The price is too short for the edge.")
+        if not (pol.p_min <= r.model_p <= pol.p_max):
+            fails.append("Probability too extreme to size safely.")
+        if bet:
+            decision, reasons = "bet", ["Clear edge over the no-vig market at a fair price."]
+        elif fails:
+            decision, reasons = "pass", fails
         else:
-            decision, reason = "pass", "Passed the rules but the daily stake cap or an earlier bet came first."
+            decision, reasons = "pass", ["Passed the rules but the daily stake cap or an earlier bet came first."]
+        reason = reasons[0]
         out.append({
             "game_id": r.game_id, "tip_utc": r.tip_utc, "home": getattr(r, "home_abbr", None),
             "away": getattr(r, "away_abbr", None), "player_id": int(r.player_id), "player_name": r.player_name,
@@ -322,7 +345,7 @@ def decisions(con, run_id: str) -> list[dict]:
             "side": bet["side"] if bet else r.side, "odds": int(bet["odds_american"]) if bet else int(r.odds),
             "model_mean": float(r.model_mean), "model_p": float(r.model_p), "market_p": float(r.market_p),
             "edge": float(r.edge), "minutes": getattr(r, "min_ewm4", None), "recent_avg": getattr(r, f"{r.stat}_ewm12", None),
-            "decision": decision, "reason": reason, "stake": float(bet["stake"]) if bet else None,
+            "decision": decision, "reason": reason, "reasons": reasons, "stake": float(bet["stake"]) if bet else None,
             "explanation": bet["explanation"] if bet else None, "status": bet["status"] if bet else None,
         })
     out.sort(key=lambda d: (d["tip_utc"], d["game_id"], d["decision"] != "bet", -abs(d["edge"])))
@@ -331,13 +354,15 @@ def decisions(con, run_id: str) -> list[dict]:
 
 def bets_section(con) -> dict:
     from .agent import scorer
+    from .agent.policy import Policy
     ledger = con.execute("SELECT ts, event, amount, balance FROM bankroll_ledger ORDER BY ts, rowid").df()
     bets = con.execute("SELECT * FROM paper_bets ORDER BY placed_at DESC").df()
     keep = ["bet_id", "placed_at", "player_id", "player_name", "team_abbr", "opp_abbr", "stat", "side", "line",
             "odds_american", "model_p", "market_p", "edge", "stake", "status", "actual", "pnl", "clv_p",
             "line_move", "explanation", "dry_run", "policy_version"]
     return {"summary": scorer.summary(con), "summary_dry": scorer.summary(con, dry=True),
-            "ledger": _records(ledger), "bets": _records(bets[keep]) if not bets.empty else []}
+            "ledger": _records(ledger), "bets": _records(bets[keep]) if not bets.empty else [],
+            "current_policy": Policy().version}
 
 
 def models_section(con) -> dict:

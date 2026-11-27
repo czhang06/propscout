@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { LineChart } from "../charts";
 import { Headshot, Loading, Status, Tile } from "../components";
-import { STAT_NAME, fmt, go, tagColor, useData } from "../lib";
+import { STAT_NAME, fmt, go, routeQuery, tagColor, useData } from "../lib";
 import type { Player as P } from "../types";
 
 const STATS = ["pts", "reb", "ast", "pra"] as const;
@@ -11,7 +11,12 @@ const AXIS_NAME: Record<string, string> = { archetype: "Archetype", scoring: "Sc
 
 export default function Player({ id }: { id: string }) {
   const { data: p, error } = useData<P>(`players/${id}`);
-  const [stat, setStat] = useState<(typeof STATS)[number]>("pts");
+  // Opened from a prop: start on that prop's stat.
+  const [stat, setStat] = useState<(typeof STATS)[number]>(() => {
+    const s = routeQuery().get("stat");
+    return (STATS as readonly string[]).includes(s ?? "") ? (s as (typeof STATS)[number]) : "pts";
+  });
+  const from = routeQuery().get("from");
   if (!p) return <Loading error={error} />;
   const games = p.games;
   const bars = games.map((g, i) => ({ x: i, y: g[stat] }));
@@ -20,18 +25,22 @@ export default function Player({ id }: { id: string }) {
 
   return (
     <div>
-      <a className="muted small" href="#/players">← Player roles</a>
+      <a className="muted small" href={from ? `#/${from}` : "#/players"}
+         onClick={(e) => { if (window.history.length > 1) { e.preventDefault(); window.history.back(); } }}>
+        ← Back{from === "today" ? " to today's decisions" : from === "overview" ? " to overview" : " to player roles"}
+      </a>
       <div style={{ display: "flex", gap: 24, alignItems: "flex-end", margin: "14px 0 28px" }}>
         <Headshot id={p.id} name={p.name} w={190} h={138} />
         <div>
           <h1 style={{ marginBottom: 4 }}>{p.name}</h1>
           <div className="muted">{p.team} · {p.season} · {p.gp} games</div>
-          <div className="chips" style={{ marginTop: 14 }}>
+          <div className="chips rolechips" style={{ marginTop: 14 }}>
             {Object.entries(p.roles).sort(([a], [b]) => (a === "archetype" ? -1 : b === "archetype" ? 1 : 0)).map(([axis, r]) => (
               <span key={axis} className={`chip ${axis === "archetype" ? "on" : ""}`} style={{ cursor: "default" }}
                     title={`${AXIS_NAME[axis] ?? axis}: ${fmt.pct(r.conf, 0)} confidence`}>
-                <span className="swatch" style={{ background: r.family_id != null ? FAMILY[r.family_id] : tagColor(AXIS_ORDINAL[axis], r.tag) }} />
-                {r.name}
+                <span className="chipcap">{AXIS_NAME[axis] ?? axis}</span>
+                <span><span className="swatch" style={{ background: r.family_id != null ? FAMILY[r.family_id] : tagColor(AXIS_ORDINAL[axis], r.tag) }} />
+                {r.name}</span>
               </span>
             ))}
           </div>
@@ -52,7 +61,8 @@ export default function Player({ id }: { id: string }) {
             {STATS.map((s) => <button key={s} className={`chip ${stat === s ? "on" : ""}`} onClick={() => setStat(s)}>{STAT_NAME[s]}</button>)}
           </div>
         </div>
-        <LineChart bars={bars} points={trend} refLine={latestLine?.line} height={240} />
+        <LineChart bars={bars} points={trend} refLine={latestLine?.line} height={240}
+                   labels={games.map((g) => `${fmt.date(g.game_date)} ${g.is_home ? "vs" : "@"} ${g.opp_abbr}`)} />
         <div className="muted small">Bars: each game. Line: the weighted recent average the model starts from.
           {latestLine && <> Dashed: latest prop line ({latestLine.line}).</>}</div>
       </div>
@@ -76,14 +86,14 @@ export default function Player({ id }: { id: string }) {
         <div className="card">
           <h2>Model vs the line</h2>
           {p.predictions.length ? (
-            <table className="t">
+            <div className="tablewrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)"><table className="t">
               <thead><tr><th>Date</th><th>Stat</th><th className="num">Line</th><th className="num">Model</th><th className="num">P(over)</th><th className="num">Market</th></tr></thead>
               <tbody>{p.predictions.slice(-8).reverse().map((r, i) => (
                 <tr key={i}><td>{fmt.date(r.slate_date)}</td><td>{STAT_NAME[r.stat]}</td><td className="num">{r.line}</td>
                   <td className="num">{fmt.n(r.model_mean)}</td><td className="num">{fmt.pct(r.p_over_model, 0)}</td>
                   <td className="num">{fmt.pct(r.p_over_fair, 0)}</td></tr>
               ))}</tbody>
-            </table>
+            </table></div>
           ) : <div className="muted">No logged prop lines for this player yet.</div>}
         </div>
       </div>

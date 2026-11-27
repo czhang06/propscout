@@ -89,15 +89,23 @@ export function RoleMap({ dots, regions, mode, xLabel, yLabel, fmtX, fmtY, viewK
   const [hover, setHover] = useState<number | null>(null);
   const touch = useRef(false);
 
-  const { x, y, pos, tree } = useMemo(() => {
+  const { x, y, pos, tree, clipped } = useMemo(() => {
     const xs = dots.map((d) => d.x), ys = dots.map((d) => d.y);
-    const dom = (a: number[]) => { const lo = Math.min(...a), hi = Math.max(...a), p = (hi - lo) * 0.05 || 1; return [lo - p, hi + p]; };
-    const x = scaleLinear().domain(dom(xs)).range([0, iw]);
-    const y = scaleLinear().domain(dom(ys)).range([ih, 0]);
+    // With raw stats on the axes, a few low-minute players with extreme per-36 numbers would squash
+    // everyone else into a corner: scale to the 1st-99th percentile and pin the rest to the edge.
+    const q = (a: number[], f: number) => { const s = [...a].sort((m, n) => m - n); return s[Math.min(s.length - 1, Math.max(0, Math.round(f * (s.length - 1))))]; };
+    const dom = (a: number[]) => {
+      const lo = mode === "axes" ? q(a, 0.01) : Math.min(...a), hi = mode === "axes" ? q(a, 0.99) : Math.max(...a);
+      const p = (hi - lo) * 0.05 || 1; return [lo - p, hi + p];
+    };
+    const x = scaleLinear().domain(dom(xs)).range([0, iw]).clamp(true);
+    const y = scaleLinear().domain(dom(ys)).range([ih, 0]).clamp(true);
     if (mode === "axes") { x.nice(); y.nice(); }
+    const [x0, x1] = x.domain(), [y0, y1] = y.domain();
+    const clipped = mode === "axes" ? dots.filter((d) => d.x < x0 || d.x > x1 || d.y < y0 || d.y > y1).length : 0;
     const pos = new Map(dots.map((d) => [d.id, [x(d.x), y(d.y)] as P]));
     const tree = quadtree<MapDot>().x((d) => pos.get(d.id)![0]).y((d) => pos.get(d.id)![1]).addAll(dots);
-    return { x, y, pos, tree };
+    return { x, y, pos, tree, clipped };
   }, [dots, iw, ih, mode]);
 
   // On the similarity map every role gets its territory and label. With two raw stats as axes the
@@ -212,6 +220,7 @@ export function RoleMap({ dots, regions, mode, xLabel, yLabel, fmtX, fmtY, viewK
         </g>
       </svg>
       {mode === "map" && <div className="mapnote">Nearby dots are players with similar profiles across all 15 stats. The map's directions have no units.</div>}
+      {mode === "axes" && clipped > 0 && <div className="mapnote">{clipped} player{clipped === 1 ? "" : "s"} with extreme values (usually very few minutes) pinned to the edge.</div>}
       {hovered && hp && (
         <div className="hovercard" style={{
           left: flipX ? hp[0] + M.l - 262 : hp[0] + M.l + 16, top: flipY ? hp[1] + M.t - 240 : hp[1] + M.t + 12,

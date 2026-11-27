@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { fmt, prefetchAll, useData, useRoute } from "./lib";
+import { fmt, prefetchAll, routeQuery, useData, useRoute } from "./lib";
 import Bets from "./pages/Bets";
 import Models from "./pages/Models";
 import Overview from "./pages/Overview";
@@ -14,7 +14,9 @@ export default function App() {
   const [page, arg] = useRoute();
   const meta = useData<Meta>("meta").data;
   useEffect(prefetchAll, []);
-  const active = page === "player" ? "players" : page;
+  // A player page opened from a prop belongs to Today (or Overview); opened from the role map, to Players.
+  const from = routeQuery().get("from");
+  const active = page === "player" ? (from === "today" || from === "overview" ? from : "players") : page;
   return (
     <div className="shell">
       <nav className="nav">
@@ -23,8 +25,10 @@ export default function App() {
         <span className="spacer" />
         {meta && <span className="stamp">updated {fmt.time(meta.generated_at)}</span>}
       </nav>
-      {page === "overview" ? <Overview /> : page === "players" ? <Players /> : page === "player" ? <Player key={arg} id={arg} />
-        : page === "bets" ? <Bets /> : page === "models" ? <Models /> : <Today />}
+      <main>
+        {page === "overview" ? <Overview /> : page === "players" ? <Players /> : page === "player" ? <Player key={arg} id={arg} />
+          : page === "bets" ? <Bets /> : page === "models" ? <Models /> : <Today />}
+      </main>
     </div>
   );
 }

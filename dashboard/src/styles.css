@@ -54,10 +54,10 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 14px; letter-spacing: -0.005
 .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 860px) { .g4, .g3, .g2 { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 860px) { .g4, .g3, .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) {
-  .g4, .g3, .g2 { grid-template-columns: 1fr; }
-  .g4 { grid-template-columns: 1fr 1fr; }
+  .g4, .g3, .g2 { grid-template-columns: minmax(0, 1fr); }
+  .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shell { padding: 0 16px 60px; }
   .nav { gap: 18px; overflow-x: auto; scrollbar-width: none; margin-bottom: 24px; }
   .nav .stamp, .nav .spacer { display: none; }
@@ -208,7 +208,7 @@ button.card:hover { border-color: #3a3a37; }
 }
 
 /* ---------- player roles ---------- */
-.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.toolbar.roles { gap: 16px; margin-bottom: 16px; }
 .seg {
   display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px;
   background: var(--surface); border: 1px solid var(--line);
@@ -325,3 +325,37 @@ button.card:hover { border-color: #3a3a37; }
 
 .prob-labels .dot-model { display: inline-block; width: 7px; height: 7px; margin: 0 3px 0 6px; vertical-align: 1px; }
 .prob-labels .tick-market { display: inline-block; width: 2px; height: 10px; background: var(--ink); margin: 0 4px 0 12px; vertical-align: -1px; }
+
+/* ---------- usability fixes (2026-11-27 audit) ---------- */
+/* Nothing may push the page wider than the screen: grid/flex children can shrink, wide tables scroll in place. */
+.grid > *, .card, .section, .rolegrid > * { min-width: 0; }
+.chart-box { width: 100%; min-width: 0; }
+.chart-box > svg { display: block; }
+.tablewrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.tablewrap > table.t { min-width: 520px; }
+.toolbar .chips { min-width: 0; }
+.seg button.on .count { color: var(--ink-2); }
+.empty .clear { margin-top: 10px; }
+.reason-sub { display: block; color: var(--muted); font-size: 11px; line-height: 1.35; margin-top: 2px; max-width: 34ch; }
+.also { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.old td { opacity: .5; }
+.chipcap { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 1px; }
+.rolechips .chip { display: inline-flex; flex-direction: column; align-items: flex-start; border-radius: 10px; padding: 5px 12px 6px; }
+@media (max-width: 560px) {
+  .nav { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); padding-right: 24px; }
+  .tablewrap > table.t { min-width: 480px; }
+}
+@media (max-width: 720px) {
+  /* a wrapping flex column sizes its line to the widest item; keep every toolbar row at screen width */
+  .toolbar { flex-wrap: nowrap; }
+  .toolbar > * { max-width: 100%; }
+}
+
+.disagree-list { display: none; list-style: none; padding: 0; margin: 8px 0 0; }
+.disagree-list li { padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.disagree-list li .small { margin-top: 2px; }
+@media (max-width: 560px) {
+  .disagree-list { display: block; }
+  .disagree-table { display: none; }
+}
+.facts div span { color: #a8a69e; } /* 5.9:1 on --surface-2; muted grey was 4.43:1 */

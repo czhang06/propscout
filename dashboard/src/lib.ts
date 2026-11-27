@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 const cache = new Map<string, Promise<unknown>>();
+const loaded = new Map<string, unknown>(); // resolved values, so revisiting a page renders at once
 
 /** Fetch one exported JSON snapshot (public/data/<name>.json), cached per session. */
 export function load<T>(name: string): Promise<T> {
@@ -8,36 +9,80 @@ export function load<T>(name: string): Promise<T> {
     cache.set(name, fetch(`data/${name}.json`).then((r) => {
       if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
       return r.json();
-    }));
+    }).then((d) => { loaded.set(name, d); return d; }));
   }
   return cache.get(name) as Promise<T>;
 }
 
 export function useData<T>(name: string | null): { data: T | null; error: string | null } {
-  const [state, set] = useState<{ data: T | null; error: string | null }>({ data: null, error: null });
+  const hit = () => ({ data: (name && (loaded.get(name) as T)) || null, error: null });
+  const [state, set] = useState<{ data: T | null; error: string | null }>(hit);
   useEffect(() => {
     if (!name) return;
     let live = true;
-    set({ data: null, error: null });
+    if (!loaded.has(name)) set({ data: null, error: null });
     load<T>(name).then((d) => live && set({ data: d, error: null }), (e) => live && set({ data: null, error: String(e) }));
     return () => { live = false; };
   }, [name]);
   return state;
 }
 
-/** Minimal hash router: #/players, #/player/123 ... (works on any static host). */
+/** Minimal hash router: #/players, #/player/123?stat=reb ... (works on any static host). */
 export function useRoute(): string[] {
-  const read = () => (window.location.hash.replace(/^#\/?/, "") || "today").split("/");
+  const read = () => (window.location.hash.replace(/^#\/?/, "").split("?")[0] || "today").split("/");
   const [r, set] = useState(read);
   useEffect(() => {
-    const on = () => { set(read()); window.scrollTo(0, 0); };
+    // Remember how far down each page you were, so coming back (Back button or tab) lands there.
+    const pageOf = () => window.location.hash.split("?")[0] || "#/today";
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual"; // this hook owns scrolling
+    const pos = new Map<string, number>();
+    let current = pageOf();
+    let restoring = false; // the page swap itself fires scroll events; don't let them overwrite saved spots
+    const onScroll = () => { if (!restoring) pos.set(current, window.scrollY); };
+    const on = () => {
+      if (!restoring) pos.set(current, window.scrollY); // save on leave: scroll events can arrive late
+      const next = pageOf();
+      const y = pos.get(next) ?? 0;
+      restoring = true;
+      current = next;
+      set(read());
+      // Timers, not animation frames (throttled in background windows). Retry briefly until the
+      // page is tall enough to reach the saved spot (a page can need a moment to fill in).
+      let tries = 0;
+      const attempt = () => {
+        const room = document.documentElement.scrollHeight - window.innerHeight;
+        if (room >= y || tries++ >= 20) {
+          window.scrollTo(0, y);
+          setTimeout(() => { restoring = false; }, 50);
+        } else setTimeout(attempt, 50);
+      };
+      window.scrollTo(0, 0);
+      setTimeout(attempt, 0);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
+    return () => { window.removeEventListener("hashchange", on); window.removeEventListener("scroll", onScroll); };
   }, []);
   return r;
 }
 
 export const go = (path: string) => { window.location.hash = `#/${path}`; };
+
+/** Query parameters after "?" in the hash, e.g. #/player/123?stat=reb&from=today. */
+export const routeQuery = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+
+/** Fold case and accents so "jokic" finds "Jokić" and "doncic" finds "Dončić". */
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+export const nameMatches = (name: string, q: string) => fold(name).includes(fold(q.trim()));
+
+/** useState that survives leaving the page and coming back (per browser tab). */
+export function useSessionState<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, set] = useState<T>(() => {
+    try { const s = sessionStorage.getItem(key); return s != null ? (JSON.parse(s) as T) : initial; } catch { return initial; }
+  });
+  const save = (x: T) => { set(x); try { sessionStorage.setItem(key, JSON.stringify(x)); } catch { /* private mode */ } };
+  return [v, save];
+}
 
 /** Warm the cache for every page's data so switching tabs is instant. */
 export function prefetchAll() {

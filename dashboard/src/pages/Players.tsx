@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Headshot, Loading, Page } from "../components";
-import { fmt, go, tagColor, useData } from "../lib";
+import { fmt, go, nameMatches, tagColor, useData } from "../lib";
 import { RoleMap, type MapDot, type Region } from "../RoleMap";
 import type { Axis, ClusterPlayer, Clusters } from "../types";
 
@@ -52,7 +52,7 @@ export default function Players() {
   const [xf, yf] = axes[view] ?? (ax?.x && ax?.y ? [ax.x, ax.y] : ["fg3a_rate", "usg"]);
 
   const byId = useMemo(() => new Map(ax?.players.map((p) => [p.id, p]) ?? []), [ax]);
-  const matches = q.length >= 2 && ax ? ax.players.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())).slice(0, 6) : [];
+  const matches = q.length >= 2 && ax ? ax.players.filter((p) => nameMatches(p.name, q)).slice(0, 6) : [];
 
   const dots: MapDot[] = useMemo(() => {
     if (!ax || !data) return [];
@@ -79,7 +79,7 @@ export default function Players() {
           lede={<>Every player with 150+ minutes this season ({data.season}). <strong>Archetypes</strong> group players on 15 stats at once:
             role size, shot diet, efficiency, creation, rebounding, defence and fouls. The other views each cover one part of the game.
             Hover a dot to see the player and lines to their six most similar players; click to open their page.</>}>
-      <div className="toolbar">
+      <div className="toolbar roles">
         <div className="seg" role="tablist">
           {VIEWS.filter(([k]) => data.axes[k]).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={view === k} className={view === k ? "on" : ""} onClick={() => pickView(k)}>
@@ -91,11 +91,14 @@ export default function Players() {
           <input className="search" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)}
                  onKeyDown={(e) => e.key === "Enter" && matches[0] && go(`player/${matches[0].id}`)}
                  onBlur={() => setTimeout(() => setLocate(null), 150)} />
+          {q.length >= 2 && matches.length === 0 && (
+            <div className="suggest"><div className="muted small" style={{ padding: "8px 10px" }}>No player matches "{q}".</div></div>
+          )}
           {matches.length > 0 && (
             <div className="suggest">
               {matches.map((p) => (
                 <button key={p.id} onMouseEnter={() => setLocate(p.id)} onFocus={() => setLocate(p.id)}
-                        onMouseLeave={() => setLocate(null)} onClick={() => go(`player/${p.id}`)}>
+                        onMouseLeave={() => setLocate(null)} onClick={() => go(`player/${p.id}?from=players`)}>
                   <span className="swatch" style={{ background: colorOf(ax, p.tag) }} />
                   <span className="nm">{p.name}</span><span className="muted small">{ax.tags[p.tag]?.name}</span>
                 </button>

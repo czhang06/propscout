@@ -10,6 +10,11 @@ const RUN_NOTE: Record<string, string> = {
   dry: "A test run: it goes through every step but its bets don't touch the bankroll.",
   manual: "Started by hand.",
 };
+/** One short line on why a prop was passed: every rule it failed (first clause of each), the first one first. */
+const shortReason = (d: { reason: string; reasons?: string[] }) => {
+  const all = d.reasons?.length ? d.reasons : [d.reason];
+  return all.map((r) => r.split(/[;:]/)[0].replace(/\.$/, "").trim()).join(" · ");
+};
 const slateDay = (s: string) => new Date(s.slice(0, 10) + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 /** The agent's most recent check of the slate, in plain words. */
@@ -39,29 +44,38 @@ function LatestRun({ today }: { today: Today | null | undefined }) {
       </div>
       {run.n_bets === 0 && top && (
         <div className="notice" style={{ marginTop: 14 }}>
-          <strong>Why no bets:</strong> {top[1]} of {ds.length} props were passed because: {top[0].replace(/.$/, "").toLowerCase()}.
+          <strong>Why no bets:</strong> {top[1]} of {ds.length} props were passed because: {top[0].replace(/\.$/, "").toLowerCase()}.
         </div>
       )}
       {biggest.length > 0 && (
         <>
           <div className="explain" style={{ marginTop: 16 }}>Where the model disagrees most with the market:</div>
-          <table className="t" style={{ marginTop: 6 }}>
+          <ul className="disagree-list">
+            {biggest.map((d, i) => (
+              <li key={i} onClick={() => (window.location.hash = `#/player/${d.player_id}?stat=${d.stat}&from=overview`)}>
+                <div><b>{d.player_name}</b> <span className="muted">· {d.side === "over" ? "Over" : "Under"} {d.line} {STAT_NAME[d.stat]?.toLowerCase()}</span></div>
+                <div className="small">Model expects {fmt.n(d.model_mean)} · chance {fmt.pct(d.market_p, 0)} market → {fmt.pct(d.model_p, 0)} model</div>
+                <div className="small muted">{d.decision === "bet" ? "Bet" : `Pass: ${shortReason(d)}`}</div>
+              </li>
+            ))}
+          </ul>
+          <div className="tablewrap disagree-table" tabIndex={0} role="region" aria-label="Biggest disagreements table"><table className="t" style={{ marginTop: 6 }}>
             <thead><tr><th>Player</th><th>Prop</th><th className="num">Model expects</th><th className="num">Chance: market → model</th><th>Decision</th></tr></thead>
             <tbody>
               {biggest.map((d, i) => (
-                <tr key={i} className="link" onClick={() => (window.location.hash = `#/player/${d.player_id}`)}>
+                <tr key={i} className="link" onClick={() => (window.location.hash = `#/player/${d.player_id}?stat=${d.stat}&from=overview`)}>
                   <td>{d.player_name}</td>
                   <td>{d.side === "over" ? "Over" : "Under"} {d.line} {STAT_NAME[d.stat]?.toLowerCase()}</td>
                   <td className="num">{fmt.n(d.model_mean)}</td>
                   <td className="num">{fmt.pct(d.market_p, 0)} → {fmt.pct(d.model_p, 0)}</td>
-                  <td className={d.decision === "bet" ? "" : "muted"} title={d.reason}>{d.decision === "bet" ? "Bet" : "Pass"}</td>
+                  <td className={d.decision === "bet" ? "" : "muted"}>{d.decision === "bet" ? "Bet" : "Pass"}
+                    <span className="reason-sub">{shortReason(d)}</span></td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <div className="muted small" style={{ marginTop: 8 }}>
             Very large gaps usually mean the model is missing news (often injuries), which is why bets need an injury report and an edge under 15%.
-            Hover "Pass" for the reason.
           </div>
         </>
       )}
@@ -85,13 +99,13 @@ export default function Overview() {
           lede={<>An NBA player-prop model that predicts full stat distributions, compares them with the no-vig market line, and
             tests itself with paper bets: simulated stakes on a virtual bankroll, scored against real closing lines.</>}>
       <div className="grid g4">
-        <Tile label="Virtual bankroll" value={`${fmt.n(meta.bankroll, 0)} u`}
+        <Tile label="Virtual bankroll" value={`${Math.round(meta.bankroll).toLocaleString()} u`}
               sub={meta.open_exposure ? `${fmt.n(meta.open_exposure)} u in open bets` : "start: 1,000 units"} />
         <Tile label="Settled paper bets" value={s?.bets ?? 0}
               sub={s?.roi != null ? `ROI ${fmt.signedPct(s.roi)}` : "first results after the next slate"} />
-        <Tile label="Closing-line value" value={s?.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"}
-              sub="avg move of the market toward our side" />
-        <Tile label="Beats the baseline" value={`${wins} / 7`} sub="stats where LightGBM is clearly better (95% CI)" />
+        <Tile label="Beat the closing line" value={s?.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"}
+              sub="how far the market moved toward our side after we bet (the best early sign of a real edge)" />
+        <Tile label="Beats a simple average" value={`${wins} of 7`} sub="stats where the model clearly predicts better than each player's recent average" />
       </div>
 
       <div className="card section">

@@ -62,7 +62,7 @@ export function Scatter({ dots, xLabel, yLabel, height = 460, renderHover, onPic
   const hl = dots.find((d) => d.id === highlight);
 
   return (
-    <div ref={attach} style={{ position: "relative" }}>
+    <div ref={attach} className="chart-box" style={{ position: "relative" }}>
       <svg className="chart" width={w} height={height}>
         <g transform={`translate(${M.l},${M.t})`}>
           <g className="grid">
@@ -98,9 +98,9 @@ export function Scatter({ dots, xLabel, yLabel, height = 460, renderHover, onPic
 }
 
 // ------------------------------------------------------------------ line (+ optional bars)
-export function LineChart({ points, bars, height = 220, yLabel, refLine }: {
+export function LineChart({ points, bars, height = 220, yLabel, refLine, labels }: {
   points: { x: number; y: number }[]; bars?: { x: number; y: number }[]; height?: number; yLabel?: string;
-  refLine?: number;
+  refLine?: number; labels?: string[];
 }) {
   const { attach, w } = useWidth();
   const [hi, setHi] = useState<number | null>(null);
@@ -114,7 +114,7 @@ export function LineChart({ points, bars, height = 220, yLabel, refLine }: {
   const bw = bars?.length ? Math.max(2, Math.min(14, iw / bars.length - 2)) : 0;
   const near = hi != null ? (bars?.length ? bars : points)[hi] : null;
   return (
-    <div ref={attach} style={{ position: "relative" }}>
+    <div ref={attach} className="chart-box" style={{ position: "relative" }}>
       <svg className="chart" width={w} height={height}
            onMouseMove={(e) => {
              const r = e.currentTarget.getBoundingClientRect();
@@ -139,16 +139,16 @@ export function LineChart({ points, bars, height = 220, yLabel, refLine }: {
       </svg>
       {near && hi != null && (
         <div className="hovercard" style={{ left: Math.min(x(near.x) + M.l + 12, w - 180), top: 8, width: 170 }}>
-          <div className="body small">{(bars?.length ? hoverText(bars[hi], points) : `${near.y.toFixed(1)}`)}</div>
+          <div className="body small">{(bars?.length ? hoverText(bars[hi], points, labels?.[hi]) : `${near.y.toFixed(1)}`)}</div>
         </div>
       )}
     </div>
   );
 }
 
-function hoverText(b: { x: number; y: number }, pts: { x: number; y: number }[]) {
+function hoverText(b: { x: number; y: number }, pts: { x: number; y: number }[], label?: string) {
   const p = pts.find((q) => q.x === b.x);
-  return `Game ${b.x + 1}: ${b.y}${p ? ` · trend ${p.y.toFixed(1)}` : ""}`;
+  return `${label ?? `Game ${b.x + 1}`}: ${b.y}${p ? ` · trend ${p.y.toFixed(1)}` : ""}`;
 }
 
 // ------------------------------------------------------------------ CI rows (dot + whisker)
@@ -156,12 +156,13 @@ export function CIRows({ rows, height = 28, label = "Δ log loss vs baseline (lo
   rows: { key: string; label: string; v: number; lo: number; hi: number; color: string }[]; height?: number; label?: string;
 }) {
   const { attach, w } = useWidth();
-  const lw = 150, iw = w - lw - M.r - 10;
+  const narrow = w < 480;
+  const lw = narrow ? 104 : 150, iw = w - lw - M.r - 10;
   const ext = Math.max(...rows.flatMap((r) => [Math.abs(r.lo), Math.abs(r.hi)]), 0.01);
   const x = scaleLinear().domain([-ext, ext]).range([0, iw]).nice();
-  const H = rows.length * height + 34;
+  const H = rows.length * height + 48; // room for tick labels and the axis title
   return (
-    <div ref={attach}>
+    <div ref={attach} className="chart-box">
       <svg className="chart" width={w} height={H}>
         <g transform={`translate(${lw},8)`}>
           <line x1={x(0)} x2={x(0)} y1={0} y2={rows.length * height} stroke="var(--muted)" />
@@ -173,8 +174,8 @@ export function CIRows({ rows, height = 28, label = "Δ log loss vs baseline (lo
               <text x={iw + 4} dy="0.32em" textAnchor="end">{r.v > 0 ? "+" : ""}{r.v.toFixed(4)}</text>
             </g>
           ))}
-          {x.ticks(5).map((t) => <text key={t} x={x(t)} y={rows.length * height + 14} textAnchor="middle">{t}</text>)}
-          <text className="axis-label" x={iw / 2} y={rows.length * height + 30} textAnchor="middle">{label}</text>
+          {x.ticks(narrow ? 3 : 5).map((t) => <text key={t} x={x(t)} y={rows.length * height + 14} textAnchor="middle">{t}</text>)}
+          <text className="axis-label" x={iw / 2} y={rows.length * height + 30} textAnchor="middle">{narrow ? label.replace(/ \(.*\)$/, "") : label}</text>
         </g>
       </svg>
     </div>
@@ -188,7 +189,7 @@ export function PitHistogram({ bins, height = 150 }: { bins: number[]; height?: 
   const y = scaleLinear().domain([0, Math.max(0.2, ...bins)]).range([ih, 0]);
   const bw = iw / bins.length;
   return (
-    <div ref={attach}>
+    <div ref={attach} className="chart-box">
       <svg className="chart" width={w} height={height}>
         <g transform="translate(14,6)">
           {bins.map((b, i) => <rect key={i} x={i * bw + 1} width={bw - 2} y={y(b)} height={ih - y(b)} rx={2} fill="var(--c1)" opacity={0.75} />)}
@@ -205,14 +206,14 @@ export function PitHistogram({ bins, height = 150 }: { bins: number[]; height?: 
 export function Equity({ points, height = 220 }: { points: { x: number; y: number }[]; height?: number }) {
   const { attach, w } = useWidth();
   const iw = w - M.l - M.r, ih = height - M.t - M.b;
-  if (points.length < 2) return <div ref={attach} className="empty">The bankroll curve appears once paper bets settle.</div>;
+  if (points.length < 2) return <div ref={attach} className="empty chart-box">The bankroll curve appears once paper bets settle.</div>;
   const x = scaleLinear().domain([0, points.length - 1]).range([0, iw]);
   const lo = Math.min(...points.map((p) => p.y)), hi = Math.max(...points.map((p) => p.y));
   const y = scaleLinear().domain([lo - (hi - lo) * 0.1 - 1, hi + (hi - lo) * 0.1 + 1]).range([ih, 0]).nice();
   const a = area<{ x: number; y: number }>().x((_, i) => x(i)).y0(ih).y1((p) => y(p.y))(points) ?? "";
   const l = line<{ x: number; y: number }>().x((_, i) => x(i)).y((p) => y(p.y))(points) ?? "";
   return (
-    <div ref={attach}>
+    <div ref={attach} className="chart-box">
       <svg className="chart" width={w} height={height}>
         <g transform={`translate(${M.l},${M.t})`}>
           <g className="grid">{y.ticks(4).map((t) => <line key={t} x1={0} x2={iw} y1={y(t)} y2={y(t)} />)}</g>

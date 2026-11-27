@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Skeleton, Status } from "../components";
-import { STAT_NAME, fmt, useData } from "../lib";
+import { STAT_NAME, fmt, nameMatches, useData, useSessionState } from "../lib";
 import type { Decision, Today as T } from "../types";
 
 type Filter = "all" | "bets" | "leans" | "passes";
@@ -50,6 +50,9 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
       </button>
       <div className="drow-detail" hidden={!open}>
         <div className="drow-reason">{d.decision === "bet" ? "Why: " : "Passed: "}{d.reason}</div>
+        {(d.reasons?.length ?? 0) > 1 && (
+          <div className="also">Also: {d.reasons!.slice(1).map((r) => r.replace(/\.$/, "")).join("; ")}. So it would still be passed once that's resolved.</div>
+        )}
         {d.explanation && <div className="explain">{d.explanation}</div>}
         <div className="facts">
           <div><span>Model expects</span><b>{fmt.n(d.model_mean)}</b></div>
@@ -61,7 +64,7 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
           {d.status ? <Status s={d.status} /> : <span />}
-          <a className="link-quiet" href={`#/player/${d.player_id}`}>Player page →</a>
+          <a className="link-quiet" href={`#/player/${d.player_id}?stat=${d.stat}&from=today`}>Player page →</a>
         </div>
       </div>
     </div>
@@ -70,10 +73,12 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
 
 export default function Today() {
   const { data, error } = useData<T>("today");
-  const [filter, setFilter] = useState<Filter>("all");
-  const [stat, setStat] = useState("all");
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  // Kept for the browser tab, so opening a player and coming back doesn't reset the view.
+  const [filter, setFilter] = useSessionState<Filter>("today.filter", "all");
+  const [stat, setStat] = useSessionState("today.stat", "all");
+  const [q, setQ] = useSessionState("today.q", "");
+  const [open, setOpen] = useSessionState<string | null>("today.open", null);
+  const clear = () => { setFilter("all"); setStat("all"); setQ(""); };
 
   const all = data?.decisions ?? [];
   const counts = useMemo(() => ({
@@ -85,7 +90,7 @@ export default function Today() {
     (filter === "all" || (filter === "bets" ? d.decision === "bet" : filter === "passes" ? d.decision === "pass"
       : isLean(d)))
     && (stat === "all" || d.stat === stat)
-    && (!q || d.player_name.toLowerCase().includes(q.toLowerCase())));
+    && (!q || nameMatches(d.player_name, q)));
   const games = useMemo(() => {
     const m = new Map<string, Decision[]>();
     shown.forEach((d) => m.set(d.game_id, [...(m.get(d.game_id) ?? []), d]));
@@ -107,7 +112,7 @@ export default function Today() {
         <p className="lede">
           {new Set(all.map((d) => d.game_id)).size} games with lines
           <span className="muted"> (of {run.n_games} on the slate)</span> · {all.length} props priced · <b>{counts.bets} {counts.bets === 1 ? "bet" : "bets"}</b> · {counts.passes} passed
-          <span className="muted"> · run {fmt.time(run.started_at)}{run.run_type === "dry" ? " (dry run)" : ""}</span>
+          <span className="muted"> · run {fmt.time(run.started_at)}{run.run_type === "dry" ? " (practice run: its bets don't count)" : ""}</span>
         </p>
       ) : <p className="lede">The agent hasn't run yet.</p>}
 
@@ -121,7 +126,7 @@ export default function Today() {
 
       <div className="toolbar">
         <div className="chips">
-          {([["all", `All ${all.length}`], ["bets", `Bets ${counts.bets}`], ["leans", `Leans ${counts.leans}`], ["passes", `Passes ${counts.passes}`]] as [Filter, string][])
+          {([["all", `All ${all.length}`], ["bets", `Bets ${counts.bets}`], ["leans", `Leans ${counts.leans}`], ["passes", `All passes ${counts.passes}`]] as [Filter, string][])
             .map(([k, label]) => <button key={k} className={`chip ${filter === k ? "on" : ""}`} onClick={() => setFilter(k)}>{label}</button>)}
         </div>
         <div className="chips">
@@ -135,7 +140,11 @@ export default function Today() {
         <span>Lean = a 4–15% edge the agent would bet, blocked by another rule. Tap a row for details.</span>
       </div>
 
-      {games.length === 0 && <div className="empty">Nothing matches these filters.</div>}
+      {games.length === 0 && (
+        <div className="empty">Nothing matches these filters.
+          <div className="clear"><button className="chip on" onClick={clear}>Clear filters</button></div>
+        </div>
+      )}
       {games.map(([gid, rows]) => (
         <section key={gid} className="game">
           <div className="game-head">

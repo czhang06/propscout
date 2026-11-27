@@ -57,7 +57,7 @@ export type Decision = {
   game_id: string; tip_utc: string; home: string | null; away: string | null; player_id: number; player_name: string;
   team: string | null; stat: string; line: number; book: string; side: string; odds: number; model_mean: number;
   model_p: number; market_p: number; edge: number; minutes: number | null; recent_avg: number | null;
-  decision: "bet" | "pass"; reason: string; stake: number | null; explanation: string | null; status: string | null;
+  decision: "bet" | "pass"; reason: string; reasons?: string[]; stake: number | null; explanation: string | null; status: string | null;
 };
 export type Today = {
   decisions?: Decision[];
@@ -66,7 +66,7 @@ export type Today = {
 };
 
 export type Summary = { bets: number; won: number | null; lost: number | null; staked: number | null; pnl: number | null; avg_clv_p: number | null; avg_line_move: number | null; beat_close_rate: number | null; roi: number | null };
-export type Bets = { summary: Summary; summary_dry: Summary; ledger: { ts: string; event: string; amount: number; balance: number }[]; bets: Bet[] };
+export type Bets = { summary: Summary; summary_dry: Summary; current_policy?: string; ledger: { ts: string; event: string; amount: number; balance: number }[]; bets: Bet[] };
 
 export type EvalRow = { model: string; stat: string; metric: string; value: number; ci_lo: number | null; ci_hi: number | null; n: number };
 export type RelRow = { model: string; stat: string; kind: string; bin_lo: number; n: number; mean_pred: number | null; observed: number | null };
