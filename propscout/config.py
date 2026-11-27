@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
 DATA_DIR = Path(os.environ.get("PROPSCOUT_DATA", ROOT / "data"))
+# The dashboard's JSON snapshots and built site. Overridable so a container can keep
+# them on a mounted volume (see Dockerfile and deploy/k8s).
+EXPORT_DIR = Path(os.environ.get("PROPSCOUT_EXPORT", ROOT / "dashboard" / "public" / "data"))
+DIST_DIR = Path(os.environ.get("PROPSCOUT_DIST", ROOT / "dashboard" / "dist"))
 DB_PATH = DATA_DIR / "propscout.duckdb"
 CACHE_DIR = DATA_DIR / "cache"
 

@@ -1,0 +1,13 @@
+# DuckDB database, trained models, agent checkpoints and the dashboard's JSON export.
+# ReadWriteOnce: the dashboard and the tick pods must land on the same node, which is
+# always true on a single-node cluster (kind, minikube). On a multi-node cluster use a
+# ReadWriteMany storage class, or pin both to one node.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: propscout-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi

@@ -17,12 +17,25 @@ from pathlib import Path
 
 from . import config
 
-DIST = config.ROOT / "dashboard" / "dist"
-DATA = config.ROOT / "dashboard" / "public" / "data"
+DIST = config.DIST_DIR
+DATA = config.EXPORT_DIR
 PORT = 5180
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        # Liveness/readiness probe: the site is built and the data export exists.
+        if self.path.split("?", 1)[0] == "/healthz":
+            ok = (DIST / "index.html").exists()
+            body = b"ok" if ok else b"dashboard not built"
+            self.send_response(200 if ok else 503)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
     def translate_path(self, path: str) -> str:
         clean = path.split("?", 1)[0].split("#", 1)[0]
         if clean.startswith("/data/"):
@@ -60,15 +73,18 @@ def open_window(url: str) -> None:
     webbrowser.open(url)
 
 
-def main(port: int = PORT, open_it: bool = True) -> None:
+def main(port: int = PORT, open_it: bool = True, host: str = "127.0.0.1") -> None:
+    """host 127.0.0.1 keeps the desktop app private; a container passes 0.0.0.0 so
+    the Kubernetes Service can reach it."""
     if not (DIST / "index.html").exists():
         raise SystemExit("dashboard not built yet: run `npm run build` in propscout/dashboard")
+    DATA.mkdir(parents=True, exist_ok=True)
     url = f"http://127.0.0.1:{port}/#/overview"
     if _running(port):
         if open_it:
             open_window(url)
         return
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port),
+    server = http.server.ThreadingHTTPServer((host, port),
                                              functools.partial(Handler, directory=str(DIST)))
     if open_it:
         open_window(url)

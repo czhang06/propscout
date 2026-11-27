@@ -1,0 +1,41 @@
+# First-time setup on an empty volume: backfill six seasons from nba_api, build the
+# feature table, train the champion models, and export the dashboard data.
+# Takes a few hours (nba_api is rate-limited). Run once:
+#   kubectl -n propscout apply -f deploy/k8s/jobs/bootstrap.yaml
+#   kubectl -n propscout logs -f job/propscout-bootstrap
+# Alternative: copy an existing data/ folder onto the volume instead (see README).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: propscout-bootstrap
+  namespace: propscout
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: bootstrap
+          image: ghcr.io/czhang06/propscout:latest
+          command: ["sh", "-c"]
+          args:
+            - >-
+              set -e;
+              propscout backfill --starters --injuries;
+              propscout features;
+              propscout agent train;
+              propscout export
+          envFrom:
+            - secretRef: {name: propscout-secrets}
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {memory: 8Gi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/propscout}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: propscout-data}

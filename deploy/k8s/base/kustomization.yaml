@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: propscout
+labels:
+  - pairs: {app.kubernetes.io/name: propscout}
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - dashboard.yaml
+  - tick-cronjob.yaml
+# The secret holds API keys, so it is never committed. Create it from your .env:
+#   kubectl -n propscout create secret generic propscout-secrets --from-env-file=.env
+images:
+  - name: propscout
+    newName: ghcr.io/czhang06/propscout
+    newTag: latest

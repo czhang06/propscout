@@ -1,0 +1,64 @@
+# The scheduler: every 10 minutes, run whatever is due (line snapshots, injury reports,
+# the agent at each pick window, the nightly scorer and weekly learning loop). Each
+# action is recorded in tick_log, so a missed or repeated run is safe.
+#
+# suspend: true by default. The same job may already run as a Windows scheduled task;
+# two schedulers would spend the free API quotas twice. Unsuspend once the cluster is
+# the only scheduler:  kubectl -n propscout patch cronjob propscout-tick -p '{"spec":{"suspend":false}}'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: propscout-tick
+  labels: {app.kubernetes.io/component: tick}
+spec:
+  schedule: "*/10 * * * *"
+  suspend: true
+  concurrencyPolicy: Forbid          # DuckDB allows one writer; never overlap runs
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0                # the next tick is the retry
+      activeDeadlineSeconds: 10800   # the weekly retrain is the longest step
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/component: tick}
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          affinity:
+            podAffinity:             # share the node (and so the RWO volume) with the dashboard
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels: {app.kubernetes.io/component: dashboard}
+          containers:
+            - name: tick
+              image: propscout
+              args: ["tick"]
+              envFrom:
+                - secretRef: {name: propscout-secrets}   # SHARPAPI_KEY, ANTHROPIC_API_KEY
+              resources:
+                requests: {cpu: 500m, memory: 1Gi}
+                limits: {memory: 6Gi}                   # the feature rebuild holds ~147k x 240 in memory
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: data, mountPath: /var/lib/propscout}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: data
+              persistentVolumeClaim: {claimName: propscout-data}
+            - name: tmp
+              emptyDir: {}

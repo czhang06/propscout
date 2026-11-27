@@ -151,6 +151,42 @@ pytest                        # fast tests; pytest -m slow for leakage tests
 
 API keys (`SHARPAPI_KEY`, `ANTHROPIC_API_KEY`) go in `.env`, which is git-ignored.
 
+## Deploying on Kubernetes
+
+The whole system runs from one container image (`Dockerfile`: a Node stage builds the dashboard, then a slim Python runtime runs as a non-root user). The manifests in `deploy/k8s` (Kustomize) split it into:
+
+| Object | Role |
+|---|---|
+| `CronJob propscout-tick` | every 10 minutes, runs whatever is due: line snapshots, injury reports, the agent at each pick window, nightly scoring, weekly retraining. `concurrencyPolicy: Forbid`, because DuckDB has one writer. Each action is recorded in `tick_log`, so a missed or repeated run is safe. |
+| `Deployment` + `Service propscout-dashboard` | serves the React app and the JSON snapshots, with `/healthz` liveness and readiness probes. It never opens the database. |
+| `PersistentVolumeClaim propscout-data` | DuckDB, trained models, agent checkpoints, the dashboard export |
+| `Secret propscout-secrets` | the API keys, created from `.env` and never committed |
+
+Pods run non-root with a read-only root filesystem, no privilege escalation and all capabilities dropped. The CronJob ships **suspended**, so a cluster and the Windows scheduled task never both spend the free API quotas.
+
+Local cluster with [kind](https://kind.sigs.k8s.io):
+
+```bash
+kind create cluster --name propscout
+docker build -t propscout:dev . && kind load docker-image propscout:dev --name propscout
+kubectl apply -k deploy/k8s/overlays/kind
+kubectl -n propscout create secret generic propscout-secrets --from-env-file=.env
+kubectl -n propscout port-forward svc/propscout-dashboard 8080:80   # http://localhost:8080
+```
+
+Seed the empty volume either by running `deploy/k8s/jobs/bootstrap.yaml` (backfill, features, training; a few hours) or by copying an existing `data/` folder in with `kubectl cp` through a pod that mounts the claim. Then hand scheduling to the cluster:
+
+```bash
+kubectl -n propscout patch cronjob propscout-tick -p '{"spec":{"suspend":false}}'
+```
+
+**CI** (`.github/workflows/ci.yml`) runs on every push and pull request:
+- the Python tests, with no API keys and an empty data directory;
+- the type-checked dashboard build;
+- a **smoke test on a throwaway kind cluster**: build the image, deploy with Kustomize, wait for the rollout, hit `/healthz` and the app through the Service, run the CLI in the pod to prove the non-root user can write the volume, and validate the CronJob with a server-side dry run.
+
+On `main`, the image is then published to `ghcr.io/czhang06/propscout` as `latest` and as the commit SHA.
+
 ## Layout
 
 ```
@@ -165,4 +201,6 @@ propscout/
   serve.py     local dashboard server
 dashboard/     React + Vite frontend
 tests/
+deploy/k8s/   Kustomize base + kind overlay, bootstrap Job
+Dockerfile    one image for the dashboard, the tick and one-off jobs
 ```

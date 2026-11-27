@@ -1,0 +1,10 @@
+# Local cluster: use an image built on this machine and loaded with
+#   docker build -t propscout:dev . && kind load docker-image propscout:dev --name propscout
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: propscout
+    newName: propscout
+    newTag: dev

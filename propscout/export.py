@@ -20,7 +20,7 @@ import pandas as pd
 from . import config
 
 log = logging.getLogger(__name__)
-OUT = config.ROOT / "dashboard" / "public" / "data"
+OUT = config.EXPORT_DIR
 
 # Two readable stats per axis for the scatter (dot colour = GMM tag on all features).
 AXIS_VIEW = {

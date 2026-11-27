@@ -313,7 +313,8 @@ def main(argv: list[str] | None = None) -> None:
     dsh = sub.add_parser("dashboard", help="open the dashboard in its own window (local server)")
     dsh.add_argument("--no-open", action="store_true")
     dsh.add_argument("--port", type=int, default=5180)
-    dsh.set_defaults(fn=lambda a: __import__("propscout.serve", fromlist=["main"]).main(a.port, not a.no_open))
+    dsh.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside a container")
+    dsh.set_defaults(fn=lambda a: __import__("propscout.serve", fromlist=["main"]).main(a.port, not a.no_open, a.host))
     sub.add_parser("export", help="refresh the dashboard's JSON snapshots").set_defaults(
         fn=lambda a: print(__import__("propscout.export", fromlist=["export_all"]).export_all(db.connect(retry_seconds=120))))
     args = p.parse_args(argv)
