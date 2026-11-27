@@ -6,6 +6,7 @@ import type { Decision, Today as T } from "../types";
 type Filter = "all" | "bets" | "leans" | "passes";
 const STATS = ["all", "pts", "reb", "ast", "pra"];
 const LEAN = 0.04, MAX_EDGE = 0.15;
+const PREVIEW = 4; // props shown per game before "Show more" (progressive disclosure)
 /** A lean = an edge the policy would bet (4-15%) that another rule blocked. Bigger "edges" aren't leans:
  *  the agent distrusts them (the market usually knows something). */
 const isLean = (d: Decision) => d.decision === "pass" && d.edge >= LEAN && d.edge <= MAX_EDGE;
@@ -79,6 +80,8 @@ export default function Today() {
   const [q, setQ] = useSessionState("today.q", "");
   const [open, setOpen] = useSessionState<string | null>("today.open", null);
   const clear = () => { setFilter("all"); setStat("all"); setQ(""); };
+  const [expanded, setExpanded] = useSessionState<string[]>("today.expanded", []);
+  const narrowed = filter !== "all" || stat !== "all" || !!q; // a filtered view is short: show it whole
 
   const all = data?.decisions ?? [];
   const counts = useMemo(() => ({
@@ -104,16 +107,26 @@ export default function Today() {
     m[d.reason] = (m[d.reason] ?? 0) + 1; return m;
   }, {});
   const topReason = Object.entries(reasons).sort((a, b) => b[1] - a[1])[0];
+  // Zeigarnik: say when the next decision happens. Pick runs fire about an hour before each tip.
+  const now = Date.now();
+  const nextRun = all.map((d) => Date.parse(d.tip_utc + (d.tip_utc.endsWith("Z") ? "" : "Z")) - 60 * 60 * 1000)
+    .filter((t) => t > now).sort((a, b) => a - b)[0];
 
   return (
     <div className="page">
       <h1>Today's decisions</h1>
       {run ? (
-        <p className="lede">
-          {new Set(all.map((d) => d.game_id)).size} games with lines
-          <span className="muted"> (of {run.n_games} on the slate)</span> · {all.length} props priced · <b>{counts.bets} {counts.bets === 1 ? "bet" : "bets"}</b> · {counts.passes} passed
-          <span className="muted"> · run {fmt.time(run.started_at)}{run.run_type === "dry" ? " (practice run: its bets don't count)" : ""}</span>
-        </p>
+        <>
+          <div className="summary">
+            <div className={counts.bets ? "hot" : ""}><b>{counts.bets}</b><span>paper {counts.bets === 1 ? "bet" : "bets"}</span></div>
+            <div><b>{counts.leans}</b><span>leans</span></div>
+            <div><b>{all.length}</b><span>props priced, {new Set(all.map((d) => d.game_id)).size} games</span></div>
+            <div><b>{nextRun ? fmt.time(new Date(nextRun).toISOString()).replace(/^.*?, /, "") : "-"}</b><span>{nextRun ? "next pick run" : "no more runs today"}</span></div>
+          </div>
+          <p className="muted small" style={{ margin: "-18px 0 24px" }}>
+            Last run {fmt.time(run.started_at)}{run.run_type === "dry" ? " (practice run: its bets don't count)" : ""}.
+          </p>
+        </>
       ) : <p className="lede">The agent hasn't run yet.</p>}
 
       {counts.bets === 0 && topReason && (
@@ -145,20 +158,35 @@ export default function Today() {
           <div className="clear"><button className="chip on" onClick={clear}>Clear filters</button></div>
         </div>
       )}
-      {games.map(([gid, rows]) => (
-        <section key={gid} className="game">
-          <div className="game-head">
-            <b>{rows[0].away} @ {rows[0].home}</b>
-            <span className="muted">{fmt.time(rows[0].tip_utc)} · {rows.length} props</span>
-          </div>
-          <div className="card flush">
-            {rows.map((d) => {
-              const key = `${d.game_id}-${d.player_id}-${d.stat}`;
-              return <Row key={key} d={d} open={open === key} onToggle={() => setOpen(open === key ? null : key)} />;
-            })}
-          </div>
-        </section>
-      ))}
+      {games.map(([gid, rows]) => {
+        const nb = rows.filter((d) => d.decision === "bet").length, nl = rows.filter(isLean).length;
+        const keyOf = (d: Decision) => `${d.game_id}-${d.player_id}-${d.stat}`;
+        const openHidden = rows.slice(PREVIEW).some((d) => keyOf(d) === open);
+        const whole = narrowed || expanded.includes(gid) || openHidden || rows.length <= PREVIEW + 1;
+        const visible = whole ? rows : rows.slice(0, PREVIEW);
+        return (
+          <section key={gid} className="game">
+            <div className="game-head">
+              <b>{rows[0].away} @ {rows[0].home}</b>
+              <span className="muted">
+                {nb > 0 && <span className="count bet">{nb} {nb === 1 ? "bet" : "bets"}</span>}
+                {nl > 0 && <span className="count">{nl} {nl === 1 ? "lean" : "leans"}</span>}
+                {fmt.time(rows[0].tip_utc)} · {rows.length} props
+              </span>
+            </div>
+            <div className="card flush">
+              {visible.map((d) => (
+                <Row key={keyOf(d)} d={d} open={open === keyOf(d)} onToggle={() => setOpen(open === keyOf(d) ? null : keyOf(d))} />
+              ))}
+              {!whole && (
+                <button className="more" onClick={() => setExpanded([...expanded, gid])}>
+                  Show {rows.length - PREVIEW} more props
+                </button>
+              )}
+            </div>
+          </section>
+        );
+      })}
       <p className="muted small section">Paper bets only: simulated stakes used to measure the model. Nothing here is a wager or advice.</p>
     </div>
   );

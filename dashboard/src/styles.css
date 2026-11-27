@@ -359,3 +359,24 @@ button.card:hover { border-color: #3a3a37; }
   .disagree-table { display: none; }
 }
 .facts div span { color: #a8a69e; } /* 5.9:1 on --surface-2; muted grey was 4.43:1 */
+
+/* ---------- UX-principles pass ---------- */
+/* Serial position + cognitive load: the four numbers that matter, first */
+.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin: 14px 0 26px; }
+.summary > div { background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.summary b { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.summary span { color: var(--muted); font-size: 12px; }
+.summary .hot b { color: var(--c1); }                       /* Von Restorff: bets stand out only when there are some */
+@media (max-width: 560px) { .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Similarity: the same badge language in game headers as in rows */
+.game-head .count { display: inline-block; font-size: 11px; padding: 1px 8px; margin-right: 8px; border: 1px solid #3a3a37; border-radius: 999px; color: var(--ink-2); }
+.game-head .count.bet { color: var(--page); background: var(--c1); border-color: var(--c1); }
+/* Progressive disclosure */
+.more { display: block; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink-2); cursor: pointer; font-size: 13px; }
+.more:hover { background: var(--surface-2); color: var(--ink); }
+/* Fitts: comfortable targets */
+.chip { min-height: 34px; }
+@media (max-width: 560px) { .chip { min-height: 40px; } }
+/* Goal-gradient */
+.goal { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin: 2px 0 8px; }
+.goal span { display: block; height: 100%; background: var(--c1); border-radius: 2px; min-width: 3px; }

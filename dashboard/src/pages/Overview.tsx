@@ -102,7 +102,13 @@ export default function Overview() {
         <Tile label="Virtual bankroll" value={`${Math.round(meta.bankroll).toLocaleString()} u`}
               sub={meta.open_exposure ? `${fmt.n(meta.open_exposure)} u in open bets` : "start: 1,000 units"} />
         <Tile label="Settled paper bets" value={s?.bets ?? 0}
-              sub={s?.roi != null ? `ROI ${fmt.signedPct(s.roi)}` : "first results after the next slate"} />
+              sub={<>
+                {/* Goal-gradient: how close the record is to telling anything about returns */}
+                <div className="goal" role="progressbar" aria-label="Settled bets toward the 300 needed to judge returns" aria-valuemin={0} aria-valuemax={300} aria-valuenow={s?.bets ?? 0}>
+                  <span style={{ width: `${Math.min(100, ((s?.bets ?? 0) / 300) * 100)}%` }} />
+                </div>
+                {s?.roi != null ? `ROI ${fmt.signedPct(s.roi)} · ` : ""}{Math.max(0, 300 - (s?.bets ?? 0))} more until returns mean much
+              </>} />
         <Tile label="Beat the closing line" value={s?.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"}
               sub="how far the market moved toward our side after we bet (the best early sign of a real edge)" />
         <Tile label="Beats a simple average" value={`${wins} of 7`} sub="stats where the model clearly predicts better than each player's recent average" />
