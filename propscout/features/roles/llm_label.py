@@ -31,6 +31,9 @@ AXIS_PURPOSE = {
     "scoring": "how a player gets his points: volume, shot diet (threes vs rim/free throws), usage. Feeds points and PRA lines.",
     "playmaking": "how much a player creates for others and how much he turns it over. Feeds assist and PRA lines.",
     "rebounding": "how much a player rebounds, offensive vs defensive. Feeds rebound and PRA lines.",
+    "archetype": "the whole player in one label: role size (minutes, starter rate, usage), scoring diet and "
+                 "efficiency (ts = true shooting), creation, rebounding, defence (steals, blocks) and fouls. "
+                 "Feeds every prop line; names should say what kind of player this is and how big the role is.",
 }
 SYSTEM = """You label player role clusters for PropScout, a model that predicts NBA player prop lines \
 (points, rebounds, assists, PRA). Each axis has a few clusters found by a Gaussian mixture on per-36 and \
@@ -86,19 +89,24 @@ def season_profiles(con: duckdb.DuckDBPyConnection, season: str, min_minutes: fl
                sum(pg.fga + 0.44 * pg.fta + pg.tov) AS usg_num,
                sum((pg.fga + 0.44 * pg.fta + pg.tov) * (tg.min / 5) / nullif(tg.fga + 0.44 * tg.fta + tg.tov, 0))
                    AS usg_min,
-               stddev_samp(pg.pts) / nullif(avg(pg.pts), 0) AS pts_cv
+               stddev_samp(pg.pts) / nullif(avg(pg.pts), 0) AS pts_cv,
+               sum(pg.stl) AS stl, sum(pg.blk) AS blk, sum(pg.pf) AS pf, avg(ps.starter::INT) AS start_rate
         FROM player_games pg
         JOIN team_games tg ON tg.game_id = pg.game_id AND tg.team_abbr = pg.team_abbr
+        LEFT JOIN player_starts ps ON ps.game_id = pg.game_id AND ps.player_id = pg.player_id
         WHERE pg.season = ? AND pg.season_type = 'Regular Season'
         GROUP BY pg.player_id HAVING sum(pg.min) >= ?
     """, [season, min_minutes]).df()
     p = pd.DataFrame({"player_id": df["player_id"], "player_name": df["player_name"], "gp": df["gp"]})
     p["usg"] = df["usg_min"] / df["min"]
-    for s in ("fga", "pts", "ast", "tov", "oreb", "dreb"):
+    for s in ("fga", "pts", "ast", "tov", "oreb", "dreb", "stl", "blk", "pf"):
         p[f"{s}36"] = df[s] * 36 / df["min"]
     p["fg3a_rate"] = df["fg3a"] / df["fga"]
     p["fta_rate"] = df["fta"] / df["fga"]
+    p["ts"] = df["pts"] / (2 * (df["fga"] + 0.44 * df["fta"]))
     p["ast_per_usg"] = df["ast"] / df["usg_num"]
+    p["mpg"] = df["min"] / df["gp"]
+    p["start_rate"] = df["start_rate"]
     for s in ("min", "pts", "reb", "ast", "fg3m"):
         p[f"{s}_pg"] = df[s] / df["gp"]
     p["pts_cv"] = df["pts_cv"]
@@ -193,7 +201,56 @@ def label_roles(con: duckdb.DuckDBPyConnection, season: str | None = None, force
                             [models["version"], axis, int(names[mp.player]), mp.player,
                              int(cur.get(mp.player, t.tag_id)), mp.suggested_tag_id, mp.reason, h])
         status[axis] = "labelled"
+    for axis, m in models["axes"].items():
+        if cluster.axis_families(axis, m):
+            status[f"{axis} families"] = label_families(con, axis, m, models["version"], force, client)
     return status
+
+
+FAMILY_SYSTEM = """You name groups of NBA player archetypes for PropScout's dashboard. Each family is a group of archetypes whose numbers are close (found by clustering, not by you). Give each family a short name (1-3 words, e.g. "bigs", "lead guards", "wings and scorers") that covers all its archetypes. Use only the names and numbers given."""
+
+
+def label_families(con: duckdb.DuckDBPyConnection, axis: str, m: dict, version: str, force: bool = False,
+                   client: anthropic.Anthropic | None = None) -> str:
+    names = tag_names(con, version)
+    fams = cluster.axis_families(axis, m)
+    lines = []
+    for f in sorted(set(fams)):
+        lines.append(f"## family_id {f}")
+        for t in [t for t, x in enumerate(fams) if x == f]:
+            c = m["centres"].iloc[t]
+            lines.append(f"- {names.get((axis, t), f'tag {t}')}: " + ", ".join(f"{k}={v:.2f}" for k, v in c.items()))
+    lines.append(f"Return one name per family_id (0 to {max(fams)}).")
+    prompt = "\n".join(lines)
+    h = hashlib.sha256(f"{MODEL}\n{FAMILY_SYSTEM}\n{prompt}".encode()).hexdigest()[:16]
+    have = con.execute("SELECT count(*) FROM role_families WHERE version = ? AND axis = ? AND input_hash = ?",
+                       [version, axis, h]).fetchone()[0]
+    if have == len(set(fams)) and not force:
+        return "cached"
+    def obj(props: dict) -> dict:
+        return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+    schema = obj({"families": {"type": "array", "items": obj({"family_id": {"type": "integer"},
+                                                               "name": {"type": "string"}})}})
+    client = client or anthropic.Anthropic()
+    resp = client.beta.messages.create(
+        model=MODEL, max_tokens=2000, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+        system=FAMILY_SYSTEM, messages=[{"role": "user", "content": prompt}],
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}})
+    text = next(b.text for b in resp.content if b.type == "text")
+    got = {int(f["family_id"]): f["name"] for f in json.loads(text)["families"]}
+    if set(got) != set(fams):
+        raise RuntimeError(f"{axis} families: expected ids {sorted(set(fams))}, got {sorted(got)}")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    con.execute("DELETE FROM role_families WHERE version = ? AND axis = ?", [version, axis])
+    for f, name in got.items():
+        con.execute("INSERT INTO role_families VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [version, axis, f, name, json.dumps([t for t, x in enumerate(fams) if x == f]), h, now])
+    return "labelled"
+
+
+def family_names(con: duckdb.DuckDBPyConnection, axis: str, version: str = cluster.VERSION) -> dict[int, str]:
+    return {int(f): n for f, n in con.execute(
+        "SELECT family_id, name FROM role_families WHERE version = ? AND axis = ?", [version, axis]).fetchall()}
 
 
 def tag_names(con: duckdb.DuckDBPyConnection, version: str = cluster.VERSION) -> dict[tuple[str, int], str]:

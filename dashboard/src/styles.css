@@ -206,3 +206,119 @@ button.card:hover { border-color: #3a3a37; }
   .toolbar .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .chip { white-space: nowrap; }
 }
+
+/* ---------- player roles ---------- */
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.seg {
+  display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line);
+}
+.seg button {
+  border: 0; background: transparent; color: var(--muted); padding: 6px 14px; border-radius: 7px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+  transition: background-color .18s cubic-bezier(.22,1,.36,1), color .18s ease, transform .1s ease;
+}
+.seg button:hover { color: var(--ink-2); }
+.seg button.on { background: var(--surface-2); color: var(--ink); box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 1px 2px rgba(0,0,0,.4); }
+.seg button:active { transform: scale(.97); }
+.seg .count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seg.small button { padding: 4px 10px; font-size: 12px; }
+
+.finder { position: relative; }
+.suggest {
+  position: absolute; right: 0; top: calc(100% + 6px); width: 300px; z-index: 30;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 4px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45); animation: pop .12s ease-out; transform-origin: right top;
+}
+.suggest button {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px; width: 100%;
+  border: 0; background: transparent; padding: 7px 10px; border-radius: 7px; cursor: pointer; text-align: left;
+}
+.suggest button:hover, .suggest button:focus-visible { background: var(--surface); }
+.suggest .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.rolegrid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+@media (max-width: 980px) { .rolegrid { grid-template-columns: 1fr; } }
+.mapcard { padding: 14px 10px 10px; overflow: hidden; }
+.maphead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 6px 6px; min-height: 32px; }
+.axpick { display: flex; gap: 10px; }
+.axpick label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.axpick select {
+  background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 7px;
+  padding: 4px 8px; font: inherit; font-size: 12px; max-width: 190px;
+}
+
+.rolemap .dot { transition: transform .75s cubic-bezier(.22,1,.36,1); }
+.rolemap .dot circle { transition: r .15s ease, opacity .2s ease; }
+.rolemap .terr { fill-opacity: .045; stroke-opacity: .14; stroke-width: 1; transition: fill-opacity .2s ease, stroke-opacity .2s ease; animation: terrIn .5s .35s both ease-out; }
+.rolemap .terr.active { fill-opacity: .16; stroke-opacity: .6; }
+.rolemap .terr.muted { fill-opacity: 0; stroke-opacity: 0; }
+@keyframes terrIn { from { opacity: 0; } to { opacity: 1; } }
+.rolemap .links line { stroke: var(--ink); stroke-opacity: .35; stroke-width: 1; animation: fadeIn2 .15s ease-out; }
+@keyframes fadeIn2 { from { opacity: 0; } to { opacity: 1; } }
+.rolemap .maplabel {
+  fill: var(--ink-2); font-size: 11.5px; font-weight: 500; letter-spacing: .01em; pointer-events: none;
+  paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round;
+  transition: opacity .2s ease, fill .2s ease; animation: terrIn .5s .45s both ease-out;
+}
+.rolemap .maplabel.active { fill: var(--ink); font-weight: 600; }
+.rolemap .maplabel.muted { opacity: .25; }
+.rolemap .maplabel.quiet { opacity: .3; }
+.rolemap .locate { fill: none; stroke: var(--ink); stroke-width: 1.5; animation: locate 1.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes locate { 0% { opacity: 1; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.6); } }
+.mapnote { padding: 2px 10px 4px; color: var(--muted); font-size: 11px; }
+
+.hovercard .rolechip { display: flex; align-items: center; gap: 0; margin-top: 10px; font-size: 12.5px; }
+.hovercard .rolechip span:nth-child(2) { flex: 1; color: var(--ink); }
+.hovercard .statline { display: flex; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.hovercard .statline b { color: var(--ink); font-weight: 600; font-size: 13px; }
+
+.rolepanel { padding: 18px; position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow: auto; }
+@media (max-width: 980px) { .rolepanel { position: static; max-height: none; } }
+.panelhead { display: flex; justify-content: space-between; align-items: baseline; }
+.family + .family { margin-top: 14px; }
+.famname { display: flex; align-items: center; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); margin: 4px 0 4px; }
+.famname .muted { margin-left: auto; letter-spacing: 0; }
+.rolerow {
+  display: grid; grid-template-columns: 1fr 64px 28px; align-items: center; gap: 10px; width: 100%;
+  border: 0; background: transparent; text-align: left; padding: 7px 8px; margin: 0 -8px; width: calc(100% + 16px);
+  border-radius: 8px; cursor: pointer; transition: background-color .15s ease;
+}
+.rolerow:hover { background: var(--surface-2); }
+.rolerow:active { transform: scale(.99); }
+.rolerow .rn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 13px; }
+.rolerow .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.rolerow .bar span { display: block; height: 100%; border-radius: 2px; opacity: .85; }
+.rolerow .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.detail { animation: fadeIn .2s ease-out; }
+.back { border: 0; background: transparent; color: var(--muted); padding: 0; cursor: pointer; font-size: 12px; }
+.back:hover { color: var(--ink); }
+.dtitle { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; margin: 12px 0 2px; }
+.sublabel { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); margin: 18px 0 8px; }
+.sublabel .muted { text-transform: none; letter-spacing: 0; }
+.tiny { font-size: 11px; }
+.defs { display: grid; gap: 10px; }
+.def .dl { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-2); }
+.def .dl b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.meter { height: 4px; background: var(--line); border-radius: 2px; margin: 5px 0 3px; overflow: hidden; }
+.meter .fill { display: block; height: 100%; border-radius: 2px; transition: width .5s cubic-bezier(.22,1,.36,1); }
+.members { display: grid; gap: 2px; }
+.member {
+  display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; border: 0; background: transparent;
+  padding: 4px 8px; margin: 0 -8px; border-radius: 8px; cursor: pointer; text-align: left; transition: background-color .15s ease;
+}
+.member:hover { background: var(--surface-2); }
+.member .av .headshot { border-radius: 50%; background: var(--surface-2); }
+.member .av img { object-position: top; }
+.member .mn { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) {
+  .seg { width: 100%; overflow-x: auto; }
+  .seg button { padding: 6px 10px; }
+  .finder, .finder input.search { width: 100%; }
+  .suggest { width: 100%; }
+  .axpick select { max-width: 130px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rolemap .dot, .rolemap .terr, .rolemap .maplabel, .rolemap .locate { transition: none; animation: none; }
+}

@@ -6,6 +6,8 @@ import type { Player as P } from "../types";
 
 const STATS = ["pts", "reb", "ast", "pra"] as const;
 const AXIS_ORDINAL: Record<string, boolean> = { scoring: false, playmaking: false, rebounding: true };
+const FAMILY = ["var(--c1)", "var(--c2)", "var(--c3)"];
+const AXIS_NAME: Record<string, string> = { archetype: "Archetype", scoring: "Scoring", playmaking: "Playmaking", rebounding: "Rebounding" };
 
 export default function Player({ id }: { id: string }) {
   const { data: p, error } = useData<P>(`players/${id}`);
@@ -25,9 +27,11 @@ export default function Player({ id }: { id: string }) {
           <h1 style={{ marginBottom: 4 }}>{p.name}</h1>
           <div className="muted">{p.team} · {p.season} · {p.gp} games</div>
           <div className="chips" style={{ marginTop: 14 }}>
-            {Object.entries(p.roles).map(([axis, r]) => (
-              <span key={axis} className="chip" style={{ cursor: "default" }} title={`${axis}: ${fmt.pct(r.conf, 0)} confidence`}>
-                <span className="swatch" style={{ background: tagColor(AXIS_ORDINAL[axis], r.tag) }} />{r.name}
+            {Object.entries(p.roles).sort(([a], [b]) => (a === "archetype" ? -1 : b === "archetype" ? 1 : 0)).map(([axis, r]) => (
+              <span key={axis} className={`chip ${axis === "archetype" ? "on" : ""}`} style={{ cursor: "default" }}
+                    title={`${AXIS_NAME[axis] ?? axis}: ${fmt.pct(r.conf, 0)} confidence`}>
+                <span className="swatch" style={{ background: r.family_id != null ? FAMILY[r.family_id] : tagColor(AXIS_ORDINAL[axis], r.tag) }} />
+                {r.name}
               </span>
             ))}
           </div>
@@ -55,17 +59,19 @@ export default function Player({ id }: { id: string }) {
 
       <div className="grid g2 section">
         <div className="card">
-          <h2>Similar players</h2>
-          {p.comparables.length ? (
-            <table className="t"><tbody>
-              {p.comparables.map((c) => (
-                <tr key={c.comp_id} className="link" onClick={() => go(`player/${c.comp_id}`)}>
-                  <td>{c.name}</td><td className="num muted">{fmt.n(c.dist, 2)}</td>
-                </tr>
+          <h2>Most similar players</h2>
+          {p.roles.archetype?.similar?.length ? (
+            <div className="members">
+              {p.roles.archetype.similar.map((c) => (
+                <button key={c.id} className="member" onClick={() => go(`player/${c.id}`)}>
+                  <span className="av"><Headshot id={c.id} name={c.name} w={34} h={34} /></span>
+                  <span className="mn">{c.name} <span className="muted small">{c.team}</span></span>
+                  <span className="muted tiny">{fmt.n(c.pts)} / {fmt.n(c.reb)} / {fmt.n(c.ast)}</span>
+                </button>
               ))}
-            </tbody></table>
+            </div>
           ) : <div className="muted">Not enough minutes yet.</div>}
-          <div className="muted small" style={{ marginTop: 8 }}>Nearest by role profile; distance in standard deviations.</div>
+          <div className="muted small" style={{ marginTop: 8 }}>Closest this season across all 15 archetype stats. Per game: pts / reb / ast.</div>
         </div>
         <div className="card">
           <h2>Model vs the line</h2>

@@ -13,15 +13,17 @@ import pandas as pd
 from ..base import safe_div
 
 AXIS_STATS = {"scoring": ["pts", "fg3a", "fta"], "playmaking": ["ast"], "rebounding": ["reb"]}
+# How this opponent does against tonight's player's whole-player archetype.
+ARCHETYPE_STATS = {"archetype": ["pts", "reb", "ast", "fg3a"]}
 HALFLIFE = 12        # in tag-games for that opponent
 SHRINK_GAMES = 5.0   # prior strength, in full games (36 minutes each)
 
 
-def opp_vs_tag(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+def opp_vs_tag(df: pd.DataFrame, axis_stats: dict[str, list[str]] = AXIS_STATS) -> tuple[pd.DataFrame, list[str]]:
     out = pd.DataFrame(index=df.index)
     cols = []
     left = df[["game_date", "opp_abbr"]].copy()
-    for axis, stats in AXIS_STATS.items():
+    for axis, stats in axis_stats.items():
         tag = f"tag_{axis}"
         left[tag] = df[tag]
         for s in stats:

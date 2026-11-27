@@ -29,7 +29,7 @@ def load_history(con: duckdb.DuckDBPyConnection, before: date | None = None) -> 
     return con.execute(f"""
         SELECT pg.game_id, pg.player_id, pg.player_name, pg.player_key, pg.season, pg.season_type,
                pg.game_date, g.tip_utc, pg.team_abbr, pg.opp_abbr, pg.is_home, {cols},
-               ps.starter, tg.min AS tm_min, tg.fga AS tm_fga, tg.fta AS tm_fta, tg.tov AS tm_tov
+               pg.pf, pg.fgm, pg.ftm, ps.starter, tg.min AS tm_min, tg.fga AS tm_fga, tg.fta AS tm_fta, tg.tov AS tm_tov
         FROM player_games pg
         JOIN games g USING (game_id)
         LEFT JOIN player_starts ps USING (game_id, player_id)

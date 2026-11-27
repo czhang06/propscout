@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 # Challengers worth trying, informed by the Phase 4 ablations.
 CHALLENGERS = [
-    ("lgbm", {"exclude_groups": ["comparables"]}),  # the default champion: no comparables
+    ("lgbm", {"exclude_groups": ["comparables"]}),  # archetype features in (no clear effect yet, Nov 2026)
     ("lgbm", {}),                                   # comparables back in, in case they start to help
     ("glm", {}),
 ]

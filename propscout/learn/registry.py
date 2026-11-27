@@ -27,7 +27,9 @@ MODEL_DIR = config.DATA_DIR / "models"
 LINED_STATS = ("pts", "reb", "ast", "pra")  # the markets SharpAPI logs
 # Default champion config. Phase 4 ablations: dropping comparables from LightGBM had no
 # clear effect on pts/pra/ast and improved reb, so the champion leaves them out.
-CHAMPION_CONFIG = {"exclude_groups": ["comparables"]}
+# "archetype" stays out: its ablation (run 20261127-053258-82a440) showed no clear effect on any
+# stat. The weekly challenge keeps trying it on recent games.
+CHAMPION_CONFIG = {"exclude_groups": ["comparables", "archetype"]}
 
 
 def load_groups(con: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:

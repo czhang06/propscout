@@ -29,9 +29,12 @@ PropScout predicts the full distribution of an NBA player's box-score stats for 
 | opp_by_role | how this opponent does against players with the same role tag |
 | injuries | rotation minutes and usage of teammates listed out, plus each player's learned sensitivity to missing teammates |
 | roles | role tags (below) |
+| archetype | whole-player archetype (below), and how tonight's opponent does against that archetype |
 | comparables | how similar players did against tonight's opponent |
 
 **Role tags.** Instead of positions, each player gets one tag per axis of how a prop line is produced: scoring, playmaking, rebounding, consistency, minutes security and context dependence. Each axis has its own Gaussian mixture, fit only on the 2021-22 warm-up season (which is then excluded from evaluation, so later tags can't leak). Claude names each tag and flags players who look misplaced; a human override table sits on top.
+
+**Archetypes.** On top of the per-axis tags, one clustering looks at the whole player: 15 stats covering role size (minutes, start rate, usage), shot diet and efficiency, creation, rebounding, steals, blocks and fouls. The stats are reduced with PCA (8 dimensions, 90% of the variance) and clustered with a Gaussian mixture, again fit only on 2021-22. It finds **10 archetypes** (for example "starting rim-runner center", "bench 3pt gunner", "high-usage primary creator"), grouped into three families: bigs, lead guards and shooting wings. Why 10 and not more: on ~400 players, BIC is best at 8, and bootstrap stability (how much a refit on a resample agrees) falls from 0.57 at 8 clusters to about 0.5 at 10-12 and 0.4 beyond. NBA roles are a continuum, so past about 10 the extra clusters are mostly noise. Each player also gets soft membership probabilities, so a player between two archetypes isn't forced into one.
 
 **Leakage tests.** `pytest -m slow` rebuilds features with future games poisoned and checks nothing changes at or before the cutoff. A unit test does the same for the injury fallback (below).
 
@@ -83,6 +86,7 @@ NLL change when the group is removed, in thousandths per game. ✓ = the group h
 - **Injuries is the biggest group for both models.** Knowing who is out tonight, and how much each player gains when teammates sit, matters more than anything else.
 - **Minutes and form** come next, as you'd expect.
 - **Comparables did not help LightGBM** (no clear effect on points, PRA or assists, and it hurt rebounds), so the LightGBM champions leave them out. The GLM keeps them: they help points there, though only just.
+- **Archetypes made no clear difference to LightGBM** on any of the four stats (dropping them changed NLL by -0.0001 to +0.0007, every CI spanning zero), so the champions leave them out and the weekly challenge keeps testing them. The model already sees the raw stats the archetypes are built from; a label for the combination adds little. Archetypes are kept for the dashboard and explanations.
 - **Context (rest, travel, altitude) hurts the GLM** on points, PRA and rebounds, but is neutral in LightGBM. The likely reason is that a linear model applies these effects to everyone, while the trees can mostly ignore them.
 - **Role-matched opponent defence helps the GLM** on every stat but adds nothing to LightGBM, which can find those interactions itself.
 

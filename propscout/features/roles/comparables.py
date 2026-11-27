@@ -23,7 +23,7 @@ K = 10
 MIN_MINUTES = 500
 LOOKBACK_DAYS = 730
 SHRINK_GAMES = 3.0
-FEATURES = [c for cols in AXES.values() for c in cols]
+FEATURES = [c for a in ("scoring", "playmaking", "rebounding") for c in AXES[a]]
 STATS = ["pts", "reb", "ast", "fg3a"]
 
 

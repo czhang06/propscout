@@ -31,6 +31,57 @@ AXIS_VIEW = {
                    "y_label": "Defensive rebounds per 36"},
 }
 ORDINAL_AXES = {"rebounding"}
+# The archetype axis has 15 stats, so its default view is a 2-D similarity map (t-SNE):
+# nearby dots are players with similar profiles; the map's axes have no units.
+MAP_AXES = {"archetype"}
+AXIS_ORDER = ["archetype", "scoring", "playmaking", "rebounding"]
+FEATURE_LABELS = {
+    "usg": "Usage share", "pts36": "Points per 36", "fga36": "Shots per 36", "fg3a_rate": "3PA share of shots",
+    "fta_rate": "Free throws per shot", "ts": "True shooting", "ast36": "Assists per 36",
+    "ast_per_usg": "Assists per possession used", "tov36": "Turnovers per 36", "oreb36": "Offensive rebounds per 36",
+    "dreb36": "Defensive rebounds per 36", "stl36": "Steals per 36", "blk36": "Blocks per 36",
+    "pf36": "Fouls per 36", "mpg": "Minutes per game", "start_rate": "Share of games started",
+}
+N_SIMILAR = 6
+
+
+def _similarity_map(Z: np.ndarray, ids: np.ndarray, previous: dict[int, tuple[float, float]] | None = None) -> np.ndarray:
+    """2-D t-SNE layout of the model space. t-SNE can come out rotated or mirrored from run to
+    run, so the new layout is rotated/scaled onto the last exported one (Procrustes on the
+    players in both) and the map doesn't spin around from one day to the next."""
+    from sklearn.manifold import TSNE
+    if len(Z) < 10:
+        return Z[:, :2]
+    xy = TSNE(2, perplexity=min(30, len(Z) // 4), init="pca", random_state=0).fit_transform(Z)
+    if previous:
+        both = [i for i, pid in enumerate(ids) if int(pid) in previous]
+        if len(both) >= 20:
+            A = xy[both]
+            B = np.array([previous[int(ids[i])] for i in both])
+            a0, b0 = A.mean(0), B.mean(0)
+            U, S, Vt = np.linalg.svd((A - a0).T @ (B - b0))
+            R = U @ Vt
+            scale = S.sum() / ((A - a0) ** 2).sum()
+            xy = (xy - a0) @ R * scale + b0
+    return xy
+
+
+def _previous_layout(axis: str) -> dict[int, tuple[float, float]]:
+    try:
+        old = json.loads((OUT / "clusters.json").read_text(encoding="utf-8"))
+        return {int(p["id"]): (p["x"], p["y"]) for p in old["axes"][axis]["players"]
+                if p.get("x") is not None and p.get("y") is not None}
+    except (OSError, KeyError, ValueError, TypeError):
+        return {}
+
+
+def _similar(Z: np.ndarray, ids: np.ndarray, k: int = N_SIMILAR) -> list[list[int]]:
+    from sklearn.neighbors import NearestNeighbors
+    k = min(k, len(Z) - 1)
+    if k < 1:
+        return [[] for _ in ids]
+    _, idx = NearestNeighbors(n_neighbors=k + 1).fit(Z).kneighbors(Z)
+    return [[int(ids[j]) for j in row if j != i][:k] for i, row in enumerate(idx)]
 
 
 def _clean(x):
@@ -70,7 +121,8 @@ def _current_season(con) -> str:
 def clusters(con, season: str) -> dict:
     from .features.roles import cluster, llm_label
     models = joblib.load(cluster.MODEL_PATH)
-    prof = llm_label.season_profiles(con, season, min_minutes=150)
+    # Fixed row order: t-SNE (and so the map) depends on it.
+    prof = llm_label.season_profiles(con, season, min_minutes=150).sort_values("player_id").reset_index(drop=True)
     team = dict(con.execute("SELECT player_id, arg_max(team_abbr, game_date) FROM player_games WHERE season = ? "
                             "GROUP BY 1", [season]).fetchall())
     names = llm_label.tag_names(con)
@@ -82,29 +134,47 @@ def clusters(con, season: str) -> dict:
     ovr = {(a, int(pid)): int(t) for a, pid, t in con.execute(
         "SELECT axis, player_id, tag_id FROM role_overrides WHERE version = ? ORDER BY created_at",
         [models["version"]]).fetchall()}
-    out = {"season": season, "axes": {}}
-    for axis, m in models["axes"].items():
+    feats = list(FEATURE_LABELS)
+    out = {"season": season, "axes": {}, "feature_labels": FEATURE_LABELS,
+           "profiles": {int(r["player_id"]): {f: r[f] for f in feats if f in prof}
+                        for r in prof.to_dict("records")}}
+    for axis in [a for a in AXIS_ORDER if a in models["axes"]]:
+        m = models["axes"][axis]
         cols = m["cols"]
         p = prof.dropna(subset=cols).copy()
-        proba = m["gmm"].predict_proba(m["scaler"].transform(p[cols].to_numpy()))[:, m["order"]]
+        Z = m["scaler"].transform(p[cols].to_numpy())
+        proba = m["gmm"].predict_proba(Z)[:, m["order"]]
         p["tag"] = proba.argmax(axis=1)
         p["conf"] = proba.max(axis=1)
-        view = AXIS_VIEW[axis]
+        if axis in MAP_AXES:
+            xy = _similarity_map(Z, p["player_id"].to_numpy(), _previous_layout(axis))
+            view = {"x": None, "y": None, "x_label": "Similarity map", "y_label": "", "map": True}
+        else:
+            view = {**AXIS_VIEW[axis], "map": False}
+            xy = p[[view["x"], view["y"]]].to_numpy()
+        similar = _similar(Z, p["player_id"].to_numpy())
+        fams = cluster.axis_families(axis, m)
+        fam_names = llm_label.family_names(con, axis)
         players = []
         for i, r in enumerate(p.itertuples()):
             pid = int(r.player_id)
             tag = ovr.get((axis, pid), int(r.tag))
             fl = flags.get((axis, pid))
+            if fl and fl[0] == tag:  # flagged on last season's profile; already in that role now
+                fl = None
             players.append({"id": pid, "name": r.player_name, "team": team.get(pid), "gp": int(r.gp),
-                            "mpg": r.min_pg, "x": getattr(r, view["x"]), "y": getattr(r, view["y"]),
+                            "mpg": r.min_pg, "x": float(xy[i, 0]), "y": float(xy[i, 1]),
                             "tag": tag, "conf": float(r.conf), "probs": [float(v) for v in proba[i]],
-                            "pts": r.pts_pg, "reb": r.reb_pg, "ast": r.ast_pg,
+                            "pts": r.pts_pg, "reb": r.reb_pg, "ast": r.ast_pg, "similar": similar[i],
                             "flag": {"suggested": fl[0], "reason": fl[1]} if fl else None,
                             "override": (axis, pid) in ovr})
         out["axes"][axis] = {
             **view, "ordinal": axis in ORDINAL_AXES, "features": cols,
+            "families": ([{"id": f, "name": fam_names.get(f, f"family {f + 1}")} for f in sorted(set(fams))]
+                         if fams else None),
             "tags": [{"id": t, "name": names.get((axis, t), f"tag {t}"), "description": descr.get((axis, t), (None, None))[0],
                       "props": descr.get((axis, t), (None, None))[1], "n": int((p["tag"] == t).sum()),
+                      "family": fams[t] if fams else None,
                       "centre": {c: float(v) for c, v in m["centres"].iloc[t].items()}} for t in range(m["k"])],
             "players": players,
         }
@@ -129,6 +199,13 @@ def player_files(con, season: str, clusters_data: dict) -> int:
     bets = con.execute("SELECT * FROM paper_bets ORDER BY placed_at").df()
     by_axis = {a: {p["id"]: p for p in ax["players"]} for a, ax in clusters_data["axes"].items()}
     tag_names = {a: {t["id"]: t["name"] for t in ax["tags"]} for a, ax in clusters_data["axes"].items()}
+
+    def fam_of(axis: str, tag: int) -> str | None:
+        ax = clusters_data["axes"][axis]
+        if not ax.get("families"):
+            return None
+        f = next((t["family"] for t in ax["tags"] if t["id"] == tag), None)
+        return next((x["name"] for x in ax["families"] if x["id"] == f), None)
     n = 0
     for pid in pids:
         lg = logs[logs.player_id == pid]
@@ -137,7 +214,13 @@ def player_files(con, season: str, clusters_data: dict) -> int:
         info = next(by_axis[a][pid] for a in by_axis if pid in by_axis[a])
         roles = {a: {"tag": by_axis[a][pid]["tag"], "name": tag_names[a].get(by_axis[a][pid]["tag"]),
                      "conf": by_axis[a][pid]["conf"], "probs": by_axis[a][pid]["probs"],
-                     "flag": by_axis[a][pid]["flag"]} for a in by_axis if pid in by_axis[a]}
+                     "flag": by_axis[a][pid]["flag"], "family": fam_of(a, by_axis[a][pid]["tag"]),
+                     "family_id": next((t["family"] for t in clusters_data["axes"][a]["tags"]
+                                        if t["id"] == by_axis[a][pid]["tag"]), None),
+                     "similar": [{"id": s, "name": by_axis[a][s]["name"], "team": by_axis[a][s]["team"],
+                                  "pts": by_axis[a][s]["pts"], "reb": by_axis[a][s]["reb"], "ast": by_axis[a][s]["ast"]}
+                                 for s in by_axis[a][pid]["similar"]]}
+                 for a in by_axis if pid in by_axis[a]}
         avg = lg[["min", "pts", "reb", "ast", "pra", "fg3m", "stl", "blk"]].mean().to_dict() if len(lg) else {}
         l10 = lg.tail(10)[["min", "pts", "reb", "ast", "pra", "fg3m"]].mean().to_dict() if len(lg) else {}
         _write(f"players/{pid}.json", {

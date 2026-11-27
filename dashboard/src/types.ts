@@ -6,11 +6,21 @@ export type Meta = {
 export type ClusterPlayer = {
   id: number; name: string; team: string; gp: number; mpg: number; x: number; y: number;
   tag: number; conf: number; probs: number[]; pts: number; reb: number; ast: number;
-  flag: { suggested: number; reason: string } | null; override: boolean;
+  flag: { suggested: number; reason: string } | null; override: boolean; similar: number[];
 };
-export type Tag = { id: number; name: string; description: string | null; props: string | null; n: number; centre: Record<string, number> };
-export type Axis = { x: string; y: string; x_label: string; y_label: string; ordinal: boolean; tags: Tag[]; players: ClusterPlayer[] };
-export type Clusters = { season: string; axes: Record<string, Axis> };
+export type Tag = {
+  id: number; name: string; description: string | null; props: string | null; n: number;
+  family: number | null; centre: Record<string, number>;
+};
+export type Axis = {
+  x: string | null; y: string | null; x_label: string; y_label: string; ordinal: boolean; map: boolean;
+  features: string[]; families: { id: number; name: string }[] | null; tags: Tag[]; players: ClusterPlayer[];
+};
+export type Clusters = {
+  season: string; axes: Record<string, Axis>;
+  feature_labels: Record<string, string>; profiles: Record<string, Record<string, number | null>>;
+};
+export type Similar = { id: number; name: string; team: string; pts: number; reb: number; ast: number };
 
 export type Game = {
   game_date: string; opp_abbr: string; is_home: boolean; min: number; pts: number; reb: number; ast: number;
@@ -28,7 +38,10 @@ export type Bet = {
 export type Player = {
   id: number; name: string; team: string; gp: number; season: string;
   season_avg: Record<string, number>; last10_avg: Record<string, number>;
-  roles: Record<string, { tag: number; name: string; conf: number; probs: number[]; flag: { suggested: number; reason: string } | null }>;
+  roles: Record<string, {
+    tag: number; name: string; conf: number; probs: number[]; flag: { suggested: number; reason: string } | null;
+    family?: string | null; family_id?: number | null; similar?: Similar[];
+  }>;
   games: Game[];
   comparables: { comp_id: number; name: string; rank: number; dist: number }[];
   predictions: { slate_date: string; stat: string; book: string; line: number; model_mean: number; p_over_model: number; p_over_fair: number; edge_over: number }[];

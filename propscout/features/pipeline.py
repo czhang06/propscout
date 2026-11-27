@@ -43,9 +43,12 @@ def build_features(con: duckdb.DuckDBPyConnection, as_of: date | None = None,
     tags = pd.concat([tags, cluster.derived_tags(df, models)], axis=1)
     df = pd.concat([df, tags], axis=1)
     opp, opp_cols = opponent.opp_vs_tag(df)
-    df = pd.concat([df, opp], axis=1)
-    groups["roles"] = list(tags.columns)
+    arch_opp, arch_opp_cols = opponent.opp_vs_tag(df, opponent.ARCHETYPE_STATS)
+    df = pd.concat([df, opp, arch_opp], axis=1)
+    arch = [c for c in tags.columns if c == "tag_archetype" or c.startswith("p_archetype_")]
+    groups["roles"] = [c for c in tags.columns if c not in arch]
     groups["opp_by_role"] = opp_cols
+    groups["archetype"] = arch + arch_opp_cols
 
     comp_table = comparables.build_table(con, sorted(df["season"].unique()))
     comp, comp_cols = comparables.opp_features(con, df, comp_table)

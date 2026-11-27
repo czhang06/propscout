@@ -102,6 +102,10 @@ CREATE TABLE IF NOT EXISTS role_label_edits (
     version VARCHAR, axis VARCHAR, tag_id INTEGER, name VARCHAR, accepted BOOLEAN, edited_at TIMESTAMP,
     PRIMARY KEY (version, axis, tag_id)
 );
+CREATE TABLE IF NOT EXISTS role_families (
+    version VARCHAR, axis VARCHAR, family_id INTEGER, name VARCHAR, tag_ids VARCHAR,
+    input_hash VARCHAR, created_at TIMESTAMP, PRIMARY KEY (version, axis, family_id)
+);
 CREATE TABLE IF NOT EXISTS role_overrides (
     version VARCHAR, axis VARCHAR, player_id BIGINT, player_name VARCHAR, tag_id INTEGER,
     effective_from DATE, note VARCHAR, created_at TIMESTAMP
