@@ -5,6 +5,8 @@ kind: Kustomization
 resources:
   - ../../base
 images:
-  - name: propscout
+  # Match the name the base already rewrote the image to: an overlay sees the base's
+  # output, so matching the original "propscout" would silently change nothing.
+  - name: ghcr.io/czhang06/propscout
     newName: propscout
     newTag: dev

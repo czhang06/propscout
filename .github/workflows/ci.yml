@@ -67,6 +67,10 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: propscout
+      - name: overlay points every pod at the local image
+        run: |
+          kubectl kustomize deploy/k8s/overlays/kind | grep -E '^\s+image:' | sort | uniq -c
+          ! kubectl kustomize deploy/k8s/overlays/kind | grep -E '^\s+image:' | grep -v 'image: propscout:dev'
       - name: load image and deploy
         run: |
           kind load docker-image propscout:dev --name propscout
@@ -91,6 +95,13 @@ jobs:
           kubectl -n propscout get all,pvc
           kubectl -n propscout describe pods
           kubectl -n propscout logs deploy/propscout-dashboard --tail=100 || true
+          # Also as annotations, which show on the run page without signing in.
+          kubectl -n propscout get pods -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {range .status.containerStatuses[*]}{.image} {.state.waiting.reason}{.state.terminated.reason}{end}{"\n"}{end}' \
+            | while read -r l; do [ -n "$l" ] && echo "::error title=pod::$l"; done
+          kubectl -n propscout get events --sort-by=.lastTimestamp 2>/dev/null | tail -6 \
+            | while read -r l; do echo "::warning title=event::$l"; done
+          kubectl -n propscout logs deploy/propscout-dashboard --tail=5 2>/dev/null \
+            | while read -r l; do echo "::warning title=dashboard log::$l"; done
 
   publish:
     name: publish image
