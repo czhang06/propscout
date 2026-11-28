@@ -45,7 +45,7 @@ class FakeClient:
 
     def _create(self, **kw):
         self.calls += 1
-        assert kw["model"] == "claude-opus-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
+        assert kw["model"] == "claude-sonnet-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
         tags = [{"tag_id": t, "name": f"name {t}", "description": "d", "prop_implications": "p",
                  "misplaced": [{"player": "Player 1", "suggested_tag_id": 2, "reason": "r"}] if t == 0 else []}
                 for t in range(self.k)]

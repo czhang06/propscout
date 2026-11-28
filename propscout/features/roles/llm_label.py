@@ -24,7 +24,7 @@ from . import cluster
 
 log = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-sonnet-5-5"
 N_TYPICAL = 8
 N_BORDERLINE = 5
 AXIS_PURPOSE = {

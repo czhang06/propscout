@@ -70,7 +70,7 @@ class FakeLLM:
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
 
     def _create(self, **kw):
-        assert kw["model"] == "claude-opus-5-5"
+        assert kw["model"] == "claude-sonnet-5-5"
         body = json.dumps({"explanations": [{"bet_id": "b1", "text": self.text}]})
         return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=body)])
 

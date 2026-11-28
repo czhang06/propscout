@@ -21,7 +21,7 @@ from ..models.regression import design_columns
 
 log = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-sonnet-5-5"
 ADJUSTMENT_GROUPS = ("minutes", "context", "pace", "opponent", "opp_by_role", "injuries", "comparables")
 LABELS = {
     "tm_out_min": "rotation minutes of teammates listed out", "exp_usg_boost": "his usage response to absences",

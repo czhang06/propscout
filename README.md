@@ -101,7 +101,7 @@ Policy v2, applied to each priced prop:
 
 Every decision, including each prop that was *not* bet, is saved with a plain-language reason, and the dashboard shows them.
 
-**Explanations.** Claude (Opus 5.5) writes one or two sentences per bet from a fixed set of facts: the projection, the market probability and the GLM's biggest adjustments. A guard checks that every number in the text appears in those facts; if one doesn't, the explanation falls back to a template. The LLM never chooses bets.
+**Explanations.** Claude (Sonnet 5.5) writes one or two sentences per bet from a fixed set of facts: the projection, the market probability and the GLM's biggest adjustments. A guard checks that every number in the text appears in those facts; if one doesn't, the explanation falls back to a template. The LLM never chooses bets.
 
 ## Self-improvement, and its limits
 

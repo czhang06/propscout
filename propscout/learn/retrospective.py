@@ -20,7 +20,7 @@ import pandas as pd
 from ..agent.explain import numbers_ok
 
 log = logging.getLogger(__name__)
-MODEL = "claude-opus-5-5"
+MODEL = "claude-sonnet-5-5"
 MIN_BETS = 50
 SYSTEM = """You review results of PropScout's paper bets (simulated stakes used to evaluate an NBA prop model). \
 You get a table of results by segment computed by code. Propose up to 5 hypotheses that could be tested on \
