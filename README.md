@@ -185,7 +185,11 @@ kubectl -n propscout patch cronjob propscout-tick -p '{"spec":{"suspend":false}}
 - the type-checked dashboard build;
 - a **smoke test on a throwaway kind cluster**: build the image, deploy with Kustomize, wait for the rollout, hit `/healthz` and the app through the Service, run the CLI in the pod to prove the non-root user can write the volume, and validate the CronJob with a server-side dry run.
 
-On `main`, the image is then published to `ghcr.io/czhang06/propscout` as `latest` and as the commit SHA.
+On `main`, the image is then published to `ghcr.io/czhang06/propscout` (amd64 and arm64) as `latest` and as the commit SHA.
+
+## Running it on a free VM
+
+Without a cluster or a PC left on overnight, the same image runs on one small VM under systemd: a 10-minute timer for the tick (systemd never overlaps runs, which DuckDB's single writer needs), the dashboard bound to localhost and reached over an SSH tunnel, and a daily pull of the newest image that passed CI. Setup and the move from the PC are in [deploy/vm](deploy/vm/README.md).
 
 ## Layout
 
@@ -202,5 +206,6 @@ propscout/
 dashboard/     React + Vite frontend
 tests/
 deploy/k8s/   Kustomize base + kind overlay, bootstrap Job
+deploy/vm/    single-VM setup (systemd timers) and the migration script
 Dockerfile    one image for the dashboard, the tick and one-off jobs
 ```

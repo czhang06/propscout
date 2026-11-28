@@ -7,7 +7,8 @@
 # volume at /var/lib/propscout, never in the image.
 
 # ---- 1. build the React dashboard -------------------------------------------
-FROM node:22-slim AS web
+# The bundle is the same on every platform, so build it natively, not under emulation.
+FROM --platform=$BUILDPLATFORM node:22-slim AS web
 WORKDIR /web
 COPY dashboard/package.json dashboard/package-lock.json ./
 RUN npm ci --no-audit --no-fund
