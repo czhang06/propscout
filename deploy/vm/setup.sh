@@ -100,7 +100,7 @@ Requires=docker.service
 [Service]
 ExecStartPre=-/usr/bin/docker rm -f propscout-dashboard
 ExecStart=$run --name propscout-dashboard --read-only --tmpfs /tmp \\
-  -p 127.0.0.1:8080:8080 -v $STATE:$STATE:ro $IMAGE
+  -p 127.0.0.1:8080:8080 -v $STATE:$STATE $IMAGE
 ExecStop=/usr/bin/docker stop propscout-dashboard
 Restart=always
 RestartSec=10

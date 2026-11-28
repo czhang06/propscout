@@ -12,12 +12,24 @@ from io import StringIO
 import duckdb
 import pandas as pd
 from nba_api.stats.endpoints import boxscoretraditionalv3, leaguegamelog, scheduleleaguev2
+from nba_api.stats.library.http import NBAStatsHTTP
 
 from .. import config, db
 from ..names import player_key
 from .http import DiskCache, RateLimiter, retry
 
 log = logging.getLogger(__name__)
+
+# From cloud IPs (the Oracle VM), stats.nba.com silently drops requests whose TLS
+# handshake doesn't look like a browser's: python-requests times out even with
+# nba_api's headers, while the same request with a Chrome TLS fingerprint answers in
+# under a second. curl_cffi's Session is requests-compatible, so nba_api uses it as is.
+try:
+    from curl_cffi import requests as _cffi
+
+    NBAStatsHTTP.set_session(_cffi.Session(impersonate="chrome"))
+except ImportError:  # pragma: no cover - plain requests still works from home IPs
+    log.warning("curl_cffi not installed; stats.nba.com may time out from cloud IPs")
 
 NBA_LIMITER = RateLimiter(min_interval=0.8, jitter=0.6)
 CACHE = DiskCache()

@@ -9,6 +9,7 @@ description = "NBA player prop distributions vs the market, with an explaining a
 requires-python = ">=3.11"
 dependencies = [
   "nba_api",
+  "curl_cffi",
   "duckdb",
   "pandas",
   "requests",
