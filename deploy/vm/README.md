@@ -18,7 +18,7 @@ State lives in `/var/lib/propscout`. API keys are in `/etc/propscout/env` (root-
    - Pay As You Go isn't subject to that reclaim, and usage within the Always Free limits still costs $0.
 3. Create an instance:
    - **Image:** Ubuntu 24.04.
-   - **Shape:** VM.Standard.A1.Flex (Ampere, arm64). 2 OCPU and 12 GB is plenty; the free limit is 4 OCPU and 24 GB.
+   - **Shape:** VM.Standard.A1.Flex (Ampere, arm64). 2 OCPU and 12 GB is plenty; 1 OCPU and 6 GB also works (setup adds 4 GB of swap). The free limit is 4 OCPU and 24 GB.
    - **Boot volume:** the default 50 GB.
    - **SSH key:** download the private key it generates, for example to `$HOME\.ssh\oracle.key`.
    - If it says "out of capacity", try another availability domain, or try again later.

@@ -73,7 +73,7 @@ Type=oneshot
 # systemd never starts this again while a run is active, so ticks can't overlap
 # (DuckDB allows one writer). A leftover container from a crash is removed first.
 ExecStartPre=-/usr/bin/docker rm -f propscout-tick
-ExecStart=$run --name propscout-tick --memory 8g --env-file $ENV_FILE \\
+ExecStart=$run --name propscout-tick --memory 8g --memory-swap -1 --env-file $ENV_FILE \\
   -v $STATE:$STATE $IMAGE tick
 TimeoutStartSec=3h
 EOF
@@ -139,6 +139,14 @@ EOF
 
 do_install() {
   [ "$(id -u)" = 0 ] || { echo "run with sudo: sudo bash $0 install"; exit 1; }
+
+  # On small shapes (1 OCPU / 6 GB) the weekly retrain can spike past RAM; swap turns
+  # that into a slow run instead of an OOM kill. Skipped when swap already exists.
+  if [ -z "$(swapon --show --noheadings)" ]; then
+    say "4 GB swap file"
+    fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  fi
 
   say "Docker"
   if ! command -v docker >/dev/null; then
