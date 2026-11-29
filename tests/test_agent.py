@@ -258,3 +258,11 @@ def test_failed_run_resumes_without_duplicate_bets(slate, monkeypatch):
     assert out["report_path"]
     assert slate.execute("SELECT count(*) FROM paper_bets").fetchone()[0] == 1
     assert slate.execute("SELECT explanation IS NOT NULL FROM paper_bets").fetchone()[0]
+
+
+def test_model_file_finds_models_by_name_after_moving_machines():
+    from propscout.learn import registry
+    win = r"C:\Users\someone\proj\propscout\data\models\pts-lgbm-1.joblib"
+    assert registry.model_file(win) == registry.MODEL_DIR / "pts-lgbm-1.joblib"
+    assert registry.model_file("/var/lib/old/models/pts-lgbm-1.joblib") == registry.MODEL_DIR / "pts-lgbm-1.joblib"
+    assert registry.model_file("pts-lgbm-1.joblib") == registry.MODEL_DIR / "pts-lgbm-1.joblib"

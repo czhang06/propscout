@@ -53,6 +53,17 @@ def build(model_type: str, groups: dict[str, list[str]], cfg: dict | None = None
     raise ValueError(model_type)
 
 
+def model_file(stored: str):
+    """Where a registry path lives on this machine. Paths are stored as bare file names
+    (older rows hold absolute paths from the machine that trained them, e.g. a Windows
+    path after moving the data to a Linux VM), so always look in this MODEL_DIR."""
+    from pathlib import Path, PureWindowsPath
+    p = Path(stored)
+    if p.is_absolute() and p.exists():
+        return p
+    return MODEL_DIR / PureWindowsPath(stored).name  # PureWindowsPath splits on / and \
+
+
 def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -70,7 +81,7 @@ def train_and_register(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, stat
     path = MODEL_DIR / f"{version}.joblib"
     joblib.dump(model, path)
     con.execute("INSERT INTO model_registry VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [version, stat, model_type, json.dumps(cfg or {}), through, _now(), str(path), status,
+                [version, stat, model_type, json.dumps(cfg or {}), through, _now(), path.name, status,
                  json.dumps(metrics or {})])
     log.info("registered %s (%s, trained through %s)", version, status, through)
     return version
@@ -89,7 +100,7 @@ def champion(con: duckdb.DuckDBPyConnection, stat: str) -> tuple[str, object] | 
                          ORDER BY trained_at DESC LIMIT 1""", [stat]).fetchone()
     if not row:
         return None
-    return row[0], joblib.load(row[1])
+    return row[0], joblib.load(model_file(row[1]))
 
 
 def explainer(con: duckdb.DuckDBPyConnection, stat: str):
@@ -97,7 +108,7 @@ def explainer(con: duckdb.DuckDBPyConnection, stat: str):
     row = con.execute("""SELECT path FROM model_registry WHERE stat = ? AND model_type = 'glm'
                          AND status IN ('champion', 'explainer') ORDER BY trained_at DESC LIMIT 1""",
                       [stat]).fetchone()
-    return joblib.load(row[0]) if row else None
+    return joblib.load(model_file(row[0])) if row else None
 
 
 def bootstrap_champions(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, stats=LINED_STATS,

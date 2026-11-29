@@ -62,7 +62,7 @@ def fit(con: duckdb.DuckDBPyConnection, stat: str, min_rows: int = MIN_ROWS) -> 
     con.execute("UPDATE model_registry SET status = 'retired' WHERE stat = ? AND model_type = 'calibrator' "
                 "AND status = 'active'", [stat])
     con.execute("INSERT INTO model_registry VALUES (?, ?, 'calibrator', '{}', ?, ?, ?, 'active', ?)",
-                [version, stat, df["game_date"].max(), now, str(path), json.dumps(evidence)])
+                [version, stat, df["game_date"].max(), now, path.name, json.dumps(evidence)])
     con.execute("INSERT INTO changelog VALUES (?, 'calibrator', ?, ?, ?)",
                 [now, version, f"isotonic calibration on {len(df)} settled predictions", json.dumps(evidence)])
     return {"stat": stat, "decision": "activated", "version": version, **evidence}
@@ -71,4 +71,4 @@ def fit(con: duckdb.DuckDBPyConnection, stat: str, min_rows: int = MIN_ROWS) -> 
 def active(con: duckdb.DuckDBPyConnection, stat: str):
     row = con.execute("""SELECT path FROM model_registry WHERE stat = ? AND model_type = 'calibrator'
                          AND status = 'active' ORDER BY trained_at DESC LIMIT 1""", [stat]).fetchone()
-    return joblib.load(row[0]) if row else None
+    return joblib.load(registry.model_file(row[0])) if row else None
