@@ -388,3 +388,9 @@ button.card:hover { border-color: #3a3a37; }
 .demo-note { max-width: 1180px; margin: 10px auto 0; padding: 8px 14px; border-radius: 10px; font-size: 13px;
   color: var(--muted); background: var(--surface); border: 1px solid var(--border, rgba(255,255,255,0.08)); }
 .demo-note a { color: inherit; text-decoration: underline; }
+.gh-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; padding: 6px 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; color: var(--text, #fff); text-decoration: none;
+  border: 1px solid var(--border, rgba(255,255,255,0.14)); transition: background 0.15s ease; }
+.gh-link:hover { background: var(--surface-2, rgba(255,255,255,0.08)); }
+.gh-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-width: 640px) { .gh-link span { display: none; } .gh-link { padding: 6px 8px; } }
