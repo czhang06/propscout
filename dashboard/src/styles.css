@@ -382,3 +382,9 @@ button.card:hover { border-color: #3a3a37; }
 .goal span { display: block; height: 100%; background: var(--c1); border-radius: 2px; min-width: 3px; }
 /* The three run counts are short: keep them in one row on phones instead of stacking */
 .grid.runstats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Public demo build */
+.jersey { align-items: center; background: var(--surface-2); }
+.demo-note { max-width: 1180px; margin: 10px auto 0; padding: 8px 14px; border-radius: 10px; font-size: 13px;
+  color: var(--muted); background: var(--surface); border: 1px solid var(--border, rgba(255,255,255,0.08)); }
+.demo-note a { color: inherit; text-decoration: underline; }

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Skeleton, Status } from "../components";
-import { STAT_NAME, fmt, nameMatches, useData, useSessionState } from "../lib";
+import { PUBLIC_DEMO, STAT_NAME, fmt, nameMatches, useData, useSessionState } from "../lib";
 import type { Decision, Today as T } from "../types";
 
 type Filter = "all" | "bets" | "leans" | "passes";
@@ -38,7 +38,7 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
           <div className="drow-name">{d.player_name}</div>
           <div className="drow-prop">
             <span className={`side ${d.side}`}>{d.side}</span> {d.line} {STAT_NAME[d.stat]}
-            <span className="muted"> · {fmt.odds(d.odds)}</span>
+            {!PUBLIC_DEMO && <span className="muted"> · {fmt.odds(d.odds)}</span>}
           </div>
         </div>
         <ProbBar model={d.model_p} market={d.market_p} side={d.side} />

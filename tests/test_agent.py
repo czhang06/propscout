@@ -266,3 +266,20 @@ def test_model_file_finds_models_by_name_after_moving_machines():
     assert registry.model_file(win) == registry.MODEL_DIR / "pts-lgbm-1.joblib"
     assert registry.model_file("/var/lib/old/models/pts-lgbm-1.joblib") == registry.MODEL_DIR / "pts-lgbm-1.joblib"
     assert registry.model_file("pts-lgbm-1.joblib") == registry.MODEL_DIR / "pts-lgbm-1.joblib"
+
+
+def test_public_demo_drops_sportsbook_prices(tmp_path):
+    import json
+    from propscout import public_demo
+    src = tmp_path / "export"; (src / "players").mkdir(parents=True)
+    (src / "meta.json").write_text(json.dumps({"bankroll": 1000}))
+    (src / "players" / "1.json").write_text(json.dumps(
+        {"bets": [{"line": 12.5, "odds_american": -108, "close_odds_american": -115, "market_p": 0.486}],
+         "predictions": [{"over_american": -110, "under_american": -110, "line": 24.5}]}))
+    (src / "today.json").write_text(json.dumps({"run": {"report_path": "/srv/x.md"}, "decisions": [{"odds": -120, "edge": 0.1}]}))
+    out = tmp_path / "public" / "data"
+    assert public_demo.publish(out, src) == 3
+    text = "".join(f.read_text() for f in out.rglob("*.json"))
+    for k in ("odds", "american", "report_path"):
+        assert k not in text
+    assert json.loads((out / "players" / "1.json").read_text())["bets"][0] == {"line": 12.5, "market_p": 0.486}

@@ -151,7 +151,7 @@ function HoverCard({ p, ax, byId }: { p: ClusterPlayer; ax: Axis; byId: Map<numb
   const fam = ax.families && tag?.family != null ? ax.families[tag.family]?.name : null;
   return (
     <>
-      <div className="img"><Headshot id={p.id} name={p.name} w={176} h={126} /></div>
+      <div className="img"><Headshot id={p.id} name={p.name} team={p.team} w={176} h={126} /></div>
       <div className="body">
         <div className="name">{p.name}</div>
         <div className="muted small">{p.team} · {p.gp} games · {fmt.n(p.mpg)} min</div>
@@ -232,7 +232,7 @@ function RoleDetail({ ax, tag, data, league, onBack }: {
       <div className="members">
         {members.slice(0, 12).map((p) => (
           <button key={p.id} className="member" onClick={() => go(`player/${p.id}`)} title={p.name}>
-            <span className="av"><Headshot id={p.id} name={p.name} w={34} h={34} /></span>
+            <span className="av"><Headshot id={p.id} name={p.name} team={p.team} w={34} h={34} /></span>
             <span className="mn">{p.name}</span>
             <span className="muted tiny">{fmt.n(p.pts)} / {fmt.n(p.reb)} / {fmt.n(p.ast)}</span>
           </button>

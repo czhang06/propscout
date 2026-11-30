@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { LineChart } from "../charts";
 import { Headshot, Loading, Status, Tile } from "../components";
-import { STAT_NAME, fmt, go, routeQuery, tagColor, useData } from "../lib";
+import { PUBLIC_DEMO, STAT_NAME, fmt, go, routeQuery, tagColor, useData } from "../lib";
 import type { Player as P } from "../types";
 
 const STATS = ["pts", "reb", "ast", "pra"] as const;
@@ -30,7 +30,7 @@ export default function Player({ id }: { id: string }) {
         ← Back{from === "today" ? " to today's decisions" : from === "overview" ? " to overview" : " to player roles"}
       </a>
       <div style={{ display: "flex", gap: 24, alignItems: "flex-end", margin: "14px 0 28px" }}>
-        <Headshot id={p.id} name={p.name} w={190} h={138} />
+        <Headshot id={p.id} name={p.name} team={p.team} w={190} h={138} />
         <div>
           <h1 style={{ marginBottom: 4 }}>{p.name}</h1>
           <div className="muted">{p.team} · {p.season} · {p.gp} games</div>
@@ -74,7 +74,7 @@ export default function Player({ id }: { id: string }) {
             <div className="members">
               {p.roles.archetype.similar.map((c) => (
                 <button key={c.id} className="member" onClick={() => go(`player/${c.id}`)}>
-                  <span className="av"><Headshot id={c.id} name={c.name} w={34} h={34} /></span>
+                  <span className="av"><Headshot id={c.id} name={c.name} team={c.team} w={34} h={34} /></span>
                   <span className="mn">{c.name} <span className="muted small">{c.team}</span></span>
                   <span className="muted tiny">{fmt.n(c.pts)} / {fmt.n(c.reb)} / {fmt.n(c.ast)}</span>
                 </button>
@@ -104,7 +104,7 @@ export default function Player({ id }: { id: string }) {
           {p.bets.map((b, i) => (
             <div key={i} style={{ padding: "10px 0", borderTop: i ? "1px solid var(--line)" : undefined }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>{b.side} {b.line} {STAT_NAME[b.stat]} <span className="muted">({fmt.odds(b.odds_american)})</span>{b.dry_run && <span className="pill" style={{ marginLeft: 8 }}>dry run</span>}</span>
+                <span>{b.side} {b.line} {STAT_NAME[b.stat]} {!PUBLIC_DEMO && <span className="muted">({fmt.odds(b.odds_american)})</span>}{b.dry_run && <span className="pill" style={{ marginLeft: 8 }}>dry run</span>}</span>
                 <Status s={b.status} />
               </div>
               {b.explanation && <div className="explain">{b.explanation}</div>}

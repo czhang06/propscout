@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { fmt, prefetchAll, routeQuery, useData, useRoute } from "./lib";
+import { PUBLIC_DEMO, fmt, prefetchAll, routeQuery, useData, useRoute } from "./lib";
 import Bets from "./pages/Bets";
 import Models from "./pages/Models";
 import Overview from "./pages/Overview";
@@ -25,6 +25,12 @@ export default function App() {
         <span className="spacer" />
         {meta && <span className="stamp">updated {fmt.time(meta.generated_at)}</span>}
       </nav>
+      {PUBLIC_DEMO && (
+        <div className="demo-note">
+          Public demo of <a href="https://github.com/czhang06/propscout">PropScout</a>, refreshed from the live system. Paper bets only: nothing here is a wager or advice.
+          Sportsbook prices are hidden and players are shown as team-colour jerseys.
+        </div>
+      )}
       <main>
         {page === "overview" ? <Overview /> : page === "players" ? <Players /> : page === "player" ? <Player key={arg} id={arg} />
           : page === "bets" ? <Bets /> : page === "models" ? <Models /> : <Today />}

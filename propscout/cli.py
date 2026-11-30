@@ -12,6 +12,7 @@ import argparse
 import logging
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import config, db
 
@@ -317,6 +318,10 @@ def main(argv: list[str] | None = None) -> None:
     dsh.set_defaults(fn=lambda a: __import__("propscout.serve", fromlist=["main"]).main(a.port, not a.no_open, a.host))
     sub.add_parser("export", help="refresh the dashboard's JSON snapshots").set_defaults(
         fn=lambda a: print(__import__("propscout.export", fromlist=["export_all"]).export_all(db.connect(retry_seconds=120))))
+    pd_ = sub.add_parser("publish-demo", help="copy the export without sportsbook odds, for the public demo")
+    pd_.add_argument("--out", required=True, help="folder to write the public JSON into")
+    pd_.set_defaults(fn=lambda a: print("published", __import__("propscout.public_demo", fromlist=["publish"])
+                                        .publish(Path(a.out)), "files to", a.out))
     args = p.parse_args(argv)
     _setup_logging(args.verbose)
     args.fn(args)

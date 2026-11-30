@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { headshot } from "./lib";
+import { PUBLIC_DEMO, TEAM_COLORS, headshot } from "./lib";
 
 export function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
@@ -11,8 +11,27 @@ export function Tile({ label, value, sub }: { label: string; value: ReactNode; s
   );
 }
 
-export function Headshot({ id, name, w, h }: { id: number; name: string; w: number; h: number }) {
+/** A plain jersey in team colours with the player's initials (public demo stand-in for a photo). */
+export function Jersey({ name, team, w, h }: { name: string; team?: string | null; w: number; h: number }) {
+  const [body, trim] = TEAM_COLORS[team ?? ""] ?? ["#3a4257", "#9aa3b5"];
+  const initials = name.split(" ").map((s) => s[0]).slice(0, 2).join("");
+  const light = parseInt(body.slice(1, 3), 16) * 0.299 + parseInt(body.slice(3, 5), 16) * 0.587 + parseInt(body.slice(5, 7), 16) * 0.114 > 160;
+  return (
+    <div className="headshot jersey" style={{ width: w, height: h }} role="img" aria-label={`${name}${team ? `, ${team}` : ""}`}>
+      <svg viewBox="0 0 100 100" width={Math.min(w, h) * 0.92} height={Math.min(w, h) * 0.92}>
+        <path d="M30 8 Q50 22 70 8 L88 16 L80 40 L74 38 L74 94 L26 94 L26 38 L20 40 L12 16 Z"
+              fill={body} stroke={trim} strokeWidth="3" strokeLinejoin="round" />
+        <path d="M36 9 Q50 30 64 9" fill="none" stroke={trim} strokeWidth="4" />
+        <text x="50" y="66" textAnchor="middle" fontSize="24" fontWeight="700" fill={light ? "#111" : "#fff"}
+              fontFamily="system-ui, sans-serif">{initials}</text>
+      </svg>
+    </div>
+  );
+}
+
+export function Headshot({ id, name, w, h, team }: { id: number; name: string; w: number; h: number; team?: string | null }) {
   const [failed, setFailed] = useState(false);
+  if (PUBLIC_DEMO) return <Jersey name={name} team={team} w={w} h={h} />;
   const initials = name.split(" ").map((s) => s[0]).slice(0, 2).join("");
   return (
     <div className="headshot" style={{ width: w, height: h }}>

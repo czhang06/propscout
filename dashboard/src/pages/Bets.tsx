@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Equity } from "../charts";
 import { Loading, Page, Status, Tile } from "../components";
-import { STAT_NAME, fmt, go, useData } from "../lib";
+import { PUBLIC_DEMO, STAT_NAME, fmt, go, useData } from "../lib";
 import type { Bets as B } from "../types";
 
 export default function Bets() {
@@ -40,13 +40,13 @@ export default function Bets() {
         )}
         {rows.length ? (
           <div className="tablewrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)"><table className="t">
-            <thead><tr><th>Placed</th><th>Player</th><th>Bet</th><th className="num">Odds</th><th className="num">Edge</th>
+            <thead><tr><th>Placed</th><th>Player</th><th>Bet</th>{!PUBLIC_DEMO && <th className="num">Odds</th>}<th className="num">Edge</th>
               <th className="num">Stake</th><th>Policy</th><th>Status</th><th className="num">Result</th><th className="num">P&amp;L</th></tr></thead>
             <tbody>{rows.map((b) => (
               <tr key={b.bet_id} className={`link ${b.policy_version && b.policy_version !== data.current_policy ? "old" : ""}`}
                   onClick={() => go(`player/${b.player_id}?stat=${b.stat}&from=bets`)} title={b.explanation ?? ""}>
                 <td>{fmt.time(b.placed_at)}</td><td>{b.player_name}</td><td>{b.side} {b.line} {STAT_NAME[b.stat]}</td>
-                <td className="num">{fmt.odds(b.odds_american)}</td><td className="num">{fmt.signedPct(b.edge)}</td>
+                {!PUBLIC_DEMO && <td className="num">{fmt.odds(b.odds_american)}</td>}<td className="num">{fmt.signedPct(b.edge)}</td>
                 <td className="num">{fmt.n(b.stake, 2)}</td><td className="muted">{b.policy_version ?? "-"}</td><td><Status s={b.status} /></td>
                 <td className="num">{b.actual ?? "-"}</td><td className="num">{b.pnl != null ? fmt.signed(b.pnl, 2) : "-"}</td>
               </tr>

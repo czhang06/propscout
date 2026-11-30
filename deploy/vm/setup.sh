@@ -12,6 +12,10 @@
 #                                   and ~/propscout.env if present, then start the schedule
 #   bash setup.sh status            timers, last tick, bankroll
 #
+# Public demo (GitHub Pages, deploy/demo/README.md):
+#   sudo bash setup.sh demo-key                  make the deploy key; prints the public half
+#   sudo bash setup.sh demo <owner/repo>         first push, then publish every 30 minutes
+#
 # deploy/vm/migrate.ps1 runs all of this from the Windows PC.
 set -euo pipefail
 
@@ -202,9 +206,97 @@ status() {
   sudo docker run --rm --user $APP_UID:$APP_UID --env-file $ENV_FILE -v $STATE:$STATE "$IMAGE" agent status 2>/dev/null | head -25 || true
 }
 
+# ---------------------------------------------------------------------------
+# Public demo: a sanitized copy of the dashboard data (no sportsbook odds, see
+# propscout/public_demo.py) is pushed to a separate GitHub repo, whose Actions
+# workflow builds the dashboard and publishes it to GitHub Pages. The server can
+# only write to that one repo (a deploy key), never to the main code repo.
+DEMO_KEY=/etc/propscout/demo_deploy_key
+DEMO_REPO_DIR=/opt/propscout-demo
+DEMO_OUT=$STATE/demo                 # written by the container (uid $APP_UID)
+
+demo_key() {
+  [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+  [ -f "$DEMO_KEY" ] || ssh-keygen -q -t ed25519 -N "" -C "propscout-demo-publisher" -f "$DEMO_KEY"
+  chmod 600 "$DEMO_KEY"
+  echo "Add this as a deploy key WITH write access on the demo repo (Settings -> Deploy keys):"
+  echo
+  cat "$DEMO_KEY.pub"
+}
+
+publish_script() {
+  cat >/usr/local/bin/propscout-publish-demo <<EOF
+#!/usr/bin/env bash
+# Copy the dashboard export without odds into the demo repo and push if anything changed.
+set -euo pipefail
+mkdir -p $DEMO_OUT && chown $APP_UID:$APP_UID $DEMO_OUT
+docker run --rm --user $APP_UID:$APP_UID -v $STATE:$STATE $IMAGE publish-demo --out $DEMO_OUT/data >/dev/null
+cd $DEMO_REPO_DIR
+export GIT_SSH_COMMAND="ssh -i $DEMO_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+git pull -q --rebase origin main || true
+rm -rf data && cp -r $DEMO_OUT/data data
+git add -A data
+if git diff --cached --quiet; then echo "demo: no changes"; exit 0; fi
+git commit -q -m "Data \$(date -u +%Y-%m-%dT%H:%MZ)"
+git push -q origin main
+echo "demo: pushed"
+EOF
+  chmod 755 /usr/local/bin/propscout-publish-demo
+
+  cat >/etc/systemd/system/propscout-demo.service <<EOF
+[Unit]
+Description=Publish the PropScout public demo data
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/propscout-publish-demo
+EOF
+  cat >/etc/systemd/system/propscout-demo.timer <<EOF
+[Unit]
+Description=Publish the PropScout public demo every 30 minutes
+
+[Timer]
+OnCalendar=*:5/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+demo() {
+  [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+  local repo="${2:?usage: sudo bash setup.sh demo <owner/repo>}"
+  [ -f "$DEMO_KEY" ] || { echo "run 'sudo bash setup.sh demo-key' first and add the key on GitHub"; exit 1; }
+  command -v git >/dev/null || { apt-get update -q && apt-get install -y -q git; }
+  export GIT_SSH_COMMAND="ssh -i $DEMO_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  if [ ! -d "$DEMO_REPO_DIR/.git" ]; then
+    rm -rf "$DEMO_REPO_DIR"
+    git clone -q "git@github.com:$repo.git" "$DEMO_REPO_DIR" 2>/dev/null || {
+      mkdir -p "$DEMO_REPO_DIR" && git -C "$DEMO_REPO_DIR" init -q -b main
+      git -C "$DEMO_REPO_DIR" remote add origin "git@github.com:$repo.git"; }
+  fi
+  cd "$DEMO_REPO_DIR"
+  git config user.name "propscout-bot"
+  git config user.email "propscout-bot@users.noreply.github.com"
+  # The Pages workflow and README come from the image (deploy/demo/ in the code repo).
+  docker run --rm --entrypoint sh "$IMAGE" -c 'tar -C /app/deploy/demo -cf - .' | tar -xf -
+  git add -A && { git diff --cached --quiet || git commit -q -m "Pages workflow"; }
+  git push -q -u origin main
+  publish_script
+  systemctl daemon-reload
+  systemctl enable --now propscout-demo.timer
+  /usr/local/bin/propscout-publish-demo
+  echo "Demo publishing on. Site: https://${repo%%/*}.github.io/${repo#*/}/"
+}
+
 case "${1:-}" in
   check) check ;;
   install) do_install ;;
   status) status ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  demo-key) demo_key ;;
+  demo) demo "$@" ;;
+  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -38,6 +38,8 @@ RUN mkdir propscout && touch propscout/__init__.py \
 COPY propscout/ propscout/
 RUN pip install --no-deps .
 COPY --from=web /web/dist dashboard/dist
+# Pages workflow + README for the public demo repo (deploy/vm/setup.sh demo)
+COPY deploy/demo/ deploy/demo/
 
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin propscout \
  && mkdir -p /var/lib/propscout/data /var/lib/propscout/export \

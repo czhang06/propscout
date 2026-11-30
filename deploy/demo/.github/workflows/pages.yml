@@ -1,0 +1,59 @@
+# Builds the PropScout dashboard in public-demo mode and publishes it with this repo's
+# data/ (pushed by the PropScout server, odds already removed) to GitHub Pages.
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 12 * * 1"   # weekly rebuild, picks up dashboard changes in the code repo
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: czhang06/propscout
+          path: src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/dashboard/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: src/dashboard
+      - run: npm run build
+        working-directory: src/dashboard
+        env:
+          VITE_PUBLIC_DEMO: "1"
+      - name: add the data
+        run: |
+          rm -rf src/dashboard/dist/data
+          cp -r data src/dashboard/dist/data
+          # odds must never be published
+          if grep -rlE '"(odds|[a-z_]*_american)":' src/dashboard/dist/data; then echo "odds found in data/"; exit 1; fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/dashboard/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

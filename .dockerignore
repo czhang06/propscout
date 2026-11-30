@@ -17,4 +17,5 @@ dashboard/tsconfig.tsbuildinfo
 
 tests/
 docs/
-deploy/
+deploy/*
+!deploy/demo/
