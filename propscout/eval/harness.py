@@ -15,8 +15,9 @@ Results go to eval_runs / eval_results / eval_reliability for the dashboard.
 from __future__ import annotations
 
 import logging
+import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
 import duckdb
@@ -85,6 +86,7 @@ class RunResult:
     rows: pd.DataFrame          # per-row scores, all models
     summary: pd.DataFrame       # one row per (model, stat, population, metric)
     reliability: pd.DataFrame
+    fit_seconds: dict = field(default_factory=dict)  # (model, stat) -> seconds spent in fit()
 
 
 def score_rows(d: Dist, test: pd.DataFrame, stat: str, rng: np.random.Generator) -> pd.DataFrame:
@@ -110,6 +112,7 @@ def run(df: pd.DataFrame, models: list, stats: list[str], start: date = EVAL_STA
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     rng = np.random.default_rng(seed)
     rows = []
+    fit_seconds: dict = {}
     dates = pd.to_datetime(df["game_date"])
     for stat in stats:
         mask = eval_mask(df, stat)
@@ -123,14 +126,17 @@ def run(df: pd.DataFrame, models: list, stats: list[str], start: date = EVAL_STA
                 if test.empty:
                     continue
                 if i % every == 0:
+                    t0 = time.perf_counter()
                     model.fit(df[(dates < a) & df[stat].notna()], stat)
+                    key = (model.name, stat)
+                    fit_seconds[key] = fit_seconds.get(key, 0.0) + time.perf_counter() - t0
                 r = score_rows(model.predict(test, stat), test, stat, rng)
                 r["model"], r["stat"] = model.name, stat
                 rows.append(r)
             log.info("%s %s: %d splits", model.name, stat, len(splits))
     rows = pd.concat(rows, ignore_index=True)
     summary, rel = summarize(rows, reference or models[0].name)
-    return RunResult(run_id, rows, summary, rel)
+    return RunResult(run_id, rows, summary, rel, fit_seconds)
 
 
 def summarize(rows: pd.DataFrame, reference: str) -> tuple[pd.DataFrame, pd.DataFrame]:

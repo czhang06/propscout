@@ -142,7 +142,13 @@ def make_model(name: str, groups: dict[str, list[str]], exclude: tuple[str, ...]
         return CountRegression(exclude_groups=exclude)
     if name == "lgbm":
         return LGBMDistribution(groups, exclude_groups=exclude)
-    raise SystemExit(f"unknown model {name}; choose from {MODEL_NAMES}")
+    if name == "mlp":  # experimental; needs the [torch] extra
+        from .models.torch_mlp import TorchMLP
+        return TorchMLP(groups, exclude_groups=exclude)
+    if name == "lgbm+mlp":  # experimental: equal-weight average of the two distributions
+        from .models.ensemble import PmfAverage
+        return PmfAverage([make_model("lgbm", groups, exclude), make_model("mlp", groups, exclude)])
+    raise SystemExit(f"unknown model {name}; choose from {MODEL_NAMES + ['mlp', 'lgbm+mlp']}")
 
 
 def cmd_eval(args) -> None:
@@ -175,6 +181,9 @@ def cmd_eval(args) -> None:
         verdict = "better" if hi < 0 else "worse" if lo > 0 else "no clear difference"
         print(f"{r.stat} {r.model} vs {r.reference}: delta NLL {r.value:+.4f} "
               f"[{lo:+.4f}, {hi:+.4f}] (wider of date/player CIs) -> {verdict}")
+    print("\n== training time (all refits, seconds) ==")
+    for (model, stat), sec in sorted(res.fit_seconds.items()):
+        print(f"{stat} {model}: {sec:.0f}")
     m = harness.market_eval(con, feats, models)
     print("\n== vs market (settled logged lines) ==")
     print(m.round(4).to_string(index=False) if not m.empty else "no settled lines yet - starts after Friday's games")
