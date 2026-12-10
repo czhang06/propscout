@@ -72,6 +72,14 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
   );
 }
 
+/** "6:00 PM" today, otherwise "Thu 6:00 PM", in the viewer's time zone. */
+function nextRunLabel(ms: number): string {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time
+    : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+
 export default function Today() {
   const { data, error } = useData<T>("today");
   // Kept for the browser tab, so opening a player and coming back doesn't reset the view.
@@ -109,8 +117,11 @@ export default function Today() {
   const topReason = Object.entries(reasons).sort((a, b) => b[1] - a[1])[0];
   // Zeigarnik: say when the next decision happens. Pick runs fire about an hour before each tip.
   const now = Date.now();
-  const nextRun = all.map((d) => Date.parse(d.tip_utc + (d.tip_utc.endsWith("Z") ? "" : "Z")) - 60 * 60 * 1000)
+  // Scheduled tips come from the export (so a later slate counts too); the run's own tips are a fallback.
+  const tips = [...(data.upcoming ?? []).map((u) => u.tip_utc), ...all.map((d) => d.tip_utc)];
+  const nextRun = tips.map((t) => Date.parse(t + (t.endsWith("Z") ? "" : "Z")) - 60 * 60 * 1000)
     .filter((t) => t > now).sort((a, b) => a - b)[0];
+  const nGames = new Set(all.map((d) => d.game_id)).size;
 
   return (
     <div className="page">
@@ -120,8 +131,8 @@ export default function Today() {
           <div className="summary">
             <div className={counts.bets ? "hot" : ""}><b>{counts.bets}</b><span>paper {counts.bets === 1 ? "bet" : "bets"}</span></div>
             <div><b>{counts.leans}</b><span>leans</span></div>
-            <div><b>{all.length}</b><span>props priced in {new Set(all.map((d) => d.game_id)).size} games</span></div>
-            <div><b>{nextRun ? fmt.time(new Date(nextRun).toISOString()).replace(/^.*?, /, "") : "-"}</b><span>{nextRun ? "next pick run" : "no more runs today"}</span></div>
+            <div><b>{all.length}</b><span>props priced in {nGames} {nGames === 1 ? "game" : "games"}</span></div>
+            <div><b>{nextRun ? nextRunLabel(nextRun) : "-"}</b><span>{nextRun ? "next pick run" : "no games scheduled"}</span></div>
           </div>
           <p className="muted small" style={{ margin: "-18px 0 24px" }}>
             Last run {fmt.time(run.started_at)}{run.run_type === "dry" ? " (practice run: its bets don't count)" : ""}.

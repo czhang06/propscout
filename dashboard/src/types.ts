@@ -63,6 +63,7 @@ export type Today = {
   decisions?: Decision[];
   run: { run_id: string; run_type: string; slate_date: string; started_at: string; n_games: number; n_lines: number; n_predictions: number; n_bets: number; notes: string } | null;
   leans: Lean[]; bets: Bet[];
+  upcoming?: { tip_utc: string; games: number }[];
 };
 
 export type Summary = { bets: number; won: number | null; lost: number | null; staked: number | null; pnl: number | null; avg_clv_p: number | null; avg_line_move: number | null; beat_close_rate: number | null; roi: number | null };

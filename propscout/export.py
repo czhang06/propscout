@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import duckdb
@@ -255,10 +255,22 @@ def player_files(con, season: str, clusters_data: dict) -> int:
     return n
 
 
+def upcoming_tips(con, days: int = 4) -> list[dict]:
+    """Scheduled tip-offs still ahead (UTC), with game counts, so the page can say when the next
+    pick run is even when the newest run was for an earlier slate."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)   # tip_utc is naive UTC
+    df = con.execute(
+        """SELECT tip_utc, count(*) AS games FROM games
+           WHERE tip_utc > ? AND tip_utc < ? AND game_status <> 3
+           GROUP BY 1 ORDER BY 1""", [now, now + timedelta(days=days)]).df()
+    return _records(df)
+
+
 def today(con) -> dict:
     run = con.execute("SELECT * FROM agent_runs ORDER BY started_at DESC LIMIT 1").df()
+    upcoming = upcoming_tips(con)
     if run.empty:
-        return {"run": None, "leans": [], "bets": []}
+        return {"run": None, "leans": [], "bets": [], "upcoming": upcoming}
     r = run.iloc[0]
     path = config.DATA_DIR / "agent" / r["run_id"] / "predictions.parquet"
     preds = pd.read_parquet(path) if path.exists() else pd.DataFrame()
@@ -270,7 +282,7 @@ def today(con) -> dict:
                             "over_american", "under_american", "model_mean", "p_over_model", "p_over_fair",
                             "edge_over"]])
     bets = con.execute("SELECT * FROM paper_bets WHERE run_id = ? ORDER BY ev DESC", [r["run_id"]]).df()
-    return {"run": r.to_dict(), "leans": leans, "decisions": decisions(con, r["run_id"]),
+    return {"run": r.to_dict(), "leans": leans, "decisions": decisions(con, r["run_id"]), "upcoming": upcoming,
             "bets": _records(bets[["bet_id", "player_id", "player_name", "team_abbr", "opp_abbr", "tip_utc", "stat",
                                    "side", "line", "odds_american", "model_mean", "model_p", "market_p", "edge", "ev",
                                    "stake", "status", "explanation", "dry_run"]]) if not bets.empty else []}
