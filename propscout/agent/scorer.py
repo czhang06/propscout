@@ -91,3 +91,34 @@ def summary(con: duckdb.DuckDBPyConnection, dry: bool = False) -> dict:
         FROM paper_bets WHERE status <> 'open' AND dry_run = ?""", [dry]).df().iloc[0].to_dict()
     s["roi"] = (s["pnl"] / s["staked"]) if s.get("staked") else None
     return s
+
+
+def summary_by_policy(con: duckdb.DuckDBPyConnection) -> list[dict]:
+    """One scoreboard per policy version (bankroll bets only), oldest first, with 95% CIs
+    on ROI and CLV resampling game dates. Nothing is reset: each policy is scored on its own bets."""
+    from ..eval import harness
+    df = con.execute("""SELECT b.policy_version, b.placed_at, b.stake, b.pnl, b.clv_p, b.status, g.game_date
+                        FROM paper_bets b JOIN games g USING (game_id) WHERE NOT b.dry_run""").df()
+    out = []
+    for ver, g in df.groupby("policy_version", sort=False):
+        done = g[g["status"].isin(["won", "lost"])]
+        row = {"policy_version": ver, "first_bet": g["placed_at"].min(), "last_bet": g["placed_at"].max(),
+               "bets": len(done), "open": int((g["status"] == "open").sum()),
+               "won": int((done["status"] == "won").sum()), "lost": int((done["status"] == "lost").sum()),
+               "staked": float(done["stake"].sum()), "pnl": float(done["pnl"].sum()),
+               "roi": None, "roi_lo": None, "roi_hi": None, "clv": None, "clv_lo": None, "clv_hi": None}
+        if len(done):
+            # ROI as total P&L over total stake, resampled by game date (stake-weighted)
+            per = done.groupby("game_date").agg(p=("pnl", "sum"), s=("stake", "sum"))
+            rng = np.random.default_rng(0)
+            idx = rng.integers(0, len(per), size=(1000, len(per)))
+            boots = per["p"].to_numpy()[idx].sum(1) / per["s"].to_numpy()[idx].sum(1)
+            row.update(roi=row["pnl"] / row["staked"], roi_lo=float(np.quantile(boots, .025)),
+                       roi_hi=float(np.quantile(boots, .975)))
+        clv = g[g["clv_p"].notna()]
+        if len(clv):
+            m, lo, hi = harness.bootstrap_mean(clv["clv_p"].to_numpy(), clv["game_date"].to_numpy())
+            row.update(clv=m, clv_lo=lo, clv_hi=hi)
+        out.append(row)
+    return sorted(out, key=lambda r: r["first_bet"])
+

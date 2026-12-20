@@ -4,6 +4,12 @@ import { Loading, Page, Status, Tile } from "../components";
 import { PUBLIC_DEMO, STAT_NAME, fmt, go, useData } from "../lib";
 import type { Bets as B } from "../types";
 
+const POLICY_LABEL: Record<string, string> = {
+  v1: "v1 · first rules", v2: "v2 · model edge 4–15%", "v3-shadow": "v3 · market-anchored, proven groups only",
+};
+const ci = (v: number | null, lo: number | null, hi: number | null) =>
+  v == null ? "-" : <>{fmt.signedPct(v)} <span className="muted small">[{fmt.signedPct(lo ?? 0)}, {fmt.signedPct(hi ?? 0)}]</span></>;
+
 export default function Bets() {
   const { data, error } = useData<B>("bets");
   const [dry, setDry] = useState(false);
@@ -24,6 +30,35 @@ export default function Bets() {
         <Tile label="Avg CLV" value={s.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"} sub="no-vig prob. at close minus at bet" />
         <Tile label="Beat the close" value={s.beat_close_rate != null ? fmt.pct(s.beat_close_rate, 0) : "-"} sub="share of bets whose line moved our way" />
       </div>
+      {!dry && (
+        <div className="card section">
+          <h2>By betting policy</h2>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            One bankroll, never reset: each policy is scored only on its own bets. Brackets are 95% intervals (resampling game days).
+            ROI needs hundreds of bets to settle; CLV shows sooner whether bets beat the closing market.
+          </p>
+          <div className="tablewrap" tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)"><table className="t">
+            <thead><tr><th>Policy</th><th>Dates</th><th className="num">Settled</th><th className="num">Profit</th>
+              <th className="num">ROI</th><th className="num">Avg CLV</th></tr></thead>
+            <tbody>
+              {(data.by_policy ?? []).map((p) => (
+                <tr key={p.policy_version}>
+                  <td><b>{POLICY_LABEL[p.policy_version] ?? p.policy_version}</b>{p.policy_version === data.current_policy && <span className="muted small"> · current</span>}</td>
+                  <td className="muted small">{fmt.date(p.first_bet)} – {fmt.date(p.last_bet)}</td>
+                  <td className="num">{p.bets} <span className="muted small">({p.won}–{p.lost}{p.open ? `, ${p.open} open` : ""})</span></td>
+                  <td className="num">{fmt.signed(p.pnl)} u</td>
+                  <td className="num">{ci(p.roi, p.roi_lo, p.roi_hi)}</td>
+                  <td className="num">{ci(p.clv, p.clv_lo, p.clv_hi)}</td>
+                </tr>
+              ))}
+              {!(data.by_policy ?? []).some((p) => p.policy_version.startsWith("v3")) && (
+                <tr className="old"><td><b>{POLICY_LABEL["v3-shadow"]}</b></td>
+                  <td className="muted small" colSpan={5}>No bets yet: it bets only in a player group × stat that has beaten the market on earlier weeks, and none has so far.</td></tr>
+              )}
+            </tbody>
+          </table></div>
+        </div>
+      )}
       {!dry && (
         <div className="card section">
           <h2>Bankroll</h2>

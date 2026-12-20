@@ -373,6 +373,7 @@ def bets_section(con) -> dict:
             "odds_american", "model_p", "market_p", "edge", "stake", "status", "actual", "pnl", "clv_p",
             "line_move", "explanation", "dry_run", "policy_version"]
     return {"summary": scorer.summary(con), "summary_dry": scorer.summary(con, dry=True),
+            "by_policy": scorer.summary_by_policy(con),
             "ledger": _records(ledger), "bets": _records(bets[keep]) if not bets.empty else [],
             "current_policy": Policy().version}
 
