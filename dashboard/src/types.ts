@@ -78,4 +78,11 @@ export type Models = {
   champions: { version: string; stat: string; model_type: string; trained_through: string; status: string }[];
   changelog: { ts: string; kind: string; subject: string; detail: string }[];
   hypotheses: { created_at: string; hypothesis: string; evidence: string; status: string }[];
+  anchored?: Anchored | null;
+};
+export type VsMarket = { n: number; logloss: number; market: number; delta: number; ci_lo: number; ci_hi: number };
+export type Anchored = {
+  version: string; trained_at: string; n_settled: number; n_test: number; eligible: string[];
+  overall: VsMarket; raw_model: VsMarket;
+  segments: (VsMarket & { segment: string; eligible: boolean | null; bias: number | null; beta: number | null })[];
 };

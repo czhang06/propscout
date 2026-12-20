@@ -13,7 +13,7 @@ import duckdb
 
 from .. import config
 from ..agent import scorer
-from . import recalibrate, registry, retrain, retrospective
+from . import anchor, recalibrate, registry, retrain, retrospective
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,11 @@ def nightly(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None, for
             out["retrain"].append({k: v for k, v in retrain.challenge(con, feats, stat).items()
                                    if k in ("stat", "decision", "version")})
     out["recalibrate"] = [recalibrate.fit(con, s) for s in registry.LINED_STATS]
+    try:
+        out["anchored"] = anchor.fit(con)
+    except Exception as e:
+        log.exception("anchored refit failed")
+        out["anchored"] = {"decision": "failed", "reason": str(e)}
     try:
         out["retrospective"] = retrospective.run(con)
     except Exception as e:  # an LLM outage must not block retraining or settlement

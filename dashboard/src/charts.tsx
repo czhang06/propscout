@@ -157,7 +157,8 @@ export function CIRows({ rows, height = 28, label = "Δ log loss vs baseline (lo
 }) {
   const { attach, w } = useWidth();
   const narrow = w < 480;
-  const lw = narrow ? 104 : 150, iw = w - lw - M.r - 10;
+  const vw = 60; // room for the value labels, so long intervals never run under them
+  const lw = narrow ? 104 : 150, iw = w - lw - M.r - 10 - vw;
   const ext = Math.max(...rows.flatMap((r) => [Math.abs(r.lo), Math.abs(r.hi)]), 0.01);
   const x = scaleLinear().domain([-ext, ext]).range([0, iw]).nice();
   const H = rows.length * height + 48; // room for tick labels and the axis title
@@ -171,7 +172,7 @@ export function CIRows({ rows, height = 28, label = "Δ log loss vs baseline (lo
               <text x={-12} dy="0.32em" textAnchor="end" style={{ fill: "var(--ink-2)" }}>{r.label}</text>
               <line x1={x(r.lo)} x2={x(r.hi)} stroke={r.color} strokeWidth={2} strokeLinecap="round" />
               <circle cx={x(r.v)} r={5} fill={r.color} stroke="var(--surface)" strokeWidth={2} />
-              <text x={iw + 4} dy="0.32em" textAnchor="end">{r.v > 0 ? "+" : ""}{r.v.toFixed(4)}</text>
+              <text x={iw + vw} dy="0.32em" textAnchor="end">{r.v > 0 ? "+" : ""}{r.v.toFixed(4)}</text>
             </g>
           ))}
           {x.ticks(narrow ? 3 : 5).map((t) => <text key={t} x={x(t)} y={rows.length * height + 14} textAnchor="middle">{t}</text>)}

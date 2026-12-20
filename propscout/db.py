@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS predictions (
     PRIMARY KEY (run_id, game_id, player_id, stat, book)
 );
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS p_over_raw DOUBLE;  -- before calibration
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS p_over_anchored DOUBLE;  -- market-anchored (shadow)
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS segment VARCHAR;  -- archetype family : stat
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS segment_eligible BOOLEAN;  -- segment earned bets (policy v3)
 CREATE TABLE IF NOT EXISTS paper_bets (
     bet_id VARCHAR PRIMARY KEY, run_id VARCHAR, dry_run BOOLEAN, placed_at TIMESTAMP,
     game_id VARCHAR, tip_utc TIMESTAMP, player_id BIGINT, player_name VARCHAR, team_abbr VARCHAR,

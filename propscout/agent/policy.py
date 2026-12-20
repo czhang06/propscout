@@ -38,15 +38,27 @@ class Policy:
         return asdict(self)
 
 
-def candidates(preds: pd.DataFrame, policy: Policy) -> pd.DataFrame:
-    """Both sides of every prediction, with edge, EV and Kelly fraction; filters applied."""
+# v3 (shadow): edges are measured from the market-anchored probability, so they are
+# small; a bet also needs its segment (archetype family x stat) to have beaten the
+# market out of sample (learn/anchor.py). With no eligible segment it bets nothing.
+POLICY_V3 = Policy(version="v3-shadow", min_edge=0.02, max_edge=0.10, min_ev=0.0)
+
+
+def candidates(preds: pd.DataFrame, policy: Policy, p_col: str = "p_over_model",
+               require_segment: bool = False) -> pd.DataFrame:
+    """Both sides of every prediction, with edge, EV and Kelly fraction; filters applied.
+    p_col picks the probability to trust; require_segment keeps only eligible segments (v3)."""
     if preds.empty:
         return preds
+    if require_segment:
+        preds = preds[preds.get("segment_eligible", pd.Series(False, index=preds.index)).fillna(False).astype(bool)]
+        if preds.empty:
+            return preds
     rows = []
     for side in ("over", "under"):
         s = preds.copy()
         s["side"] = side
-        s["model_p"] = s["p_over_model"] if side == "over" else 1 - s["p_over_model"]
+        s["model_p"] = s[p_col] if side == "over" else 1 - s[p_col]
         s["market_p"] = s["p_over_fair"] if side == "over" else 1 - s["p_over_fair"]
         s["odds_american"] = s["over_american"] if side == "over" else s["under_american"]
         rows.append(s)

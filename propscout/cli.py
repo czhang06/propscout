@@ -151,6 +151,58 @@ def make_model(name: str, groups: dict[str, list[str]], exclude: tuple[str, ...]
     raise SystemExit(f"unknown model {name}; choose from {MODEL_NAMES + ['mlp', 'lgbm+mlp']}")
 
 
+def cmd_anchored_eval(args) -> None:
+    """Walk-forward backtest of the market-anchored layer on settled pick-time lines."""
+    import pandas as pd
+    from .learn import settled
+    from .models import anchored as A
+    pd.set_option("display.width", 160)
+    import duckdb
+    con = duckdb.connect(args.db, read_only=True) if args.db else db.connect()
+    d = settled.build(con, Path(args.data_dir) if args.data_dir else None)
+    if d.empty:
+        raise SystemExit("no settled pick-time lines yet")
+    print(f"{len(d)} settled props, {d['game_date'].min():%Y-%m-%d} .. {d['game_date'].max():%Y-%m-%d}")
+    print("\n== raw model vs no-vig market (log loss; negative delta = better than market)")
+    print(A.compare(d, "p_over_model").round(4).to_string(index=False))
+    ctx = tuple(settled.CONTEXT) if args.context else ()
+    wf = A.walk_forward(d, ctx)
+    if wf.empty:
+        raise SystemExit("not enough history for a walk-forward test yet")
+    print(f"\n== anchored, walk-forward ({len(wf)} test rows; context: {', '.join(ctx) or 'none'})")
+    print(A.compare(wf).round(4).to_string(index=False))
+    print("\n== segments (eligible = CI below zero on out-of-sample rows)")
+    print(A.eligible_segments(wf).round(4).to_string(index=False))
+    print("\n== policy replay, flat 1-unit stakes, each week using only segments eligible before it")
+    from .agent.policy import POLICY_V3, Policy, candidates
+    from .eval import harness
+    for label, pol, col, seg in (("v2 (raw model)", Policy(), "p_over_model", False),
+                                 ("v3 (anchored + segment filter)", POLICY_V3, "p_anchored", True)):
+        parts = []
+        for wk, g in wf.groupby("week"):
+            ok = set(A.eligible_segments(wf, before=wk).query("eligible")["segment"]) if seg else set()
+            g = g.assign(segment_eligible=g["segment"].isin(ok))
+            c = candidates(g, pol, p_col=col, require_segment=seg)
+            if not c.empty:
+                parts.append(c.sort_values("ev", ascending=False).drop_duplicates(["game_id", "player_id", "stat"]))
+        b = pd.concat(parts) if parts else pd.DataFrame()
+        if b.empty:
+            print(f"  {label:32s} 0 bets")
+            continue
+        won = (b["went_over"] == 1) == (b["side"] == "over")
+        pnl = (won * (b["odds_decimal"] - 1) - ~won).astype(float)
+        m, lo, hi = harness.bootstrap_mean(pnl.to_numpy(), b["game_date"].to_numpy())
+        print(f"  {label:32s} {len(b):4d} bets, hit {won.mean():.3f}, ROI {m:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+    if args.context:
+        print("\n== context ablation: add one feature to the anchored base (delta vs base)")
+        base = A.walk_forward(d, ()).set_index(["game_id", "player_id", "stat", "book"])["p_anchored"]
+        for c in settled.CONTEXT:
+            w1 = A.walk_forward(d, (c,)).set_index(["game_id", "player_id", "stat", "book"])
+            w1 = w1.assign(p_base=base.reindex(w1.index).to_numpy()).reset_index()
+            r = A.compare(w1, against="p_base").iloc[0]
+            print(f"  {c:15s} delta {r['delta']:+.4f} [{r['ci_lo']:+.4f}, {r['ci_hi']:+.4f}]")
+
+
 def cmd_eval(args) -> None:
     import time
     import warnings
@@ -300,6 +352,11 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--start", default="2022-10-01")
     e.add_argument("--description", default="baselines")
     e.set_defaults(fn=cmd_eval)
+    ae = sub.add_parser("anchored-eval", help="walk-forward test of the market-anchored layer on settled lines")
+    ae.add_argument("--context", action="store_true", help="also test the context features, one at a time")
+    ae.add_argument("--db", help="database file (default: the configured one)")
+    ae.add_argument("--data-dir", help="folder holding agent/<run>/predictions.parquet (default: DATA_DIR)")
+    ae.set_defaults(fn=cmd_anchored_eval)
     a = sub.add_parser("ablate", help="drop one feature group at a time and measure the change")
     a.add_argument("--model", default="glm", choices=["glm", "lgbm"])
     a.add_argument("--stats", nargs="+", default=["pts", "pra", "reb", "ast"])

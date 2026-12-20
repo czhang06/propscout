@@ -141,8 +141,14 @@ def predict(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     preds = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     if not preds.empty:
         preds["edge_over"] = preds["p_over_model"] - preds["p_over_fair"]
+        try:  # shadow: the market-anchored probability and whether its segment has earned bets
+            from ..learn import anchor
+            preds = anchor.apply(ctx.con, preds)
+        except Exception:
+            log.exception("anchored layer failed; continuing without it")
         cols = ["game_id", "player_id", "player_name", "stat", "book", "line", "over_american", "under_american",
                 "seen_at", "model_version", "model_mean", "p_over_model", "p_over_fair", "edge_over", "p_over_raw"]
+        cols += [c for c in ("p_over_anchored", "segment", "segment_eligible") if c in preds]
         db.upsert(ctx.con, "predictions", preds[cols].assign(run_id=state["run_id"])[["run_id"] + cols])
     preds.to_parquet(path)
     return {"predictions_path": str(path), "n_predictions": len(preds)}

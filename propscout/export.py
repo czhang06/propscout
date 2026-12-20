@@ -397,7 +397,11 @@ def models_section(con) -> dict:
         out["ablations"] = _records(con.execute("""SELECT * FROM eval_ablations QUALIFY run_id =
             first_value(run_id) OVER (PARTITION BY model ORDER BY run_id DESC)""").df())
     out["champions"] = _records(con.execute("SELECT version, stat, model_type, trained_through, trained_at, status "
-                                            "FROM model_registry WHERE status IN ('champion', 'active') ORDER BY stat").df())
+                                            "FROM model_registry WHERE status IN ('champion', 'active') "
+                                            "AND model_type <> 'anchored' ORDER BY stat").df())
+    anch = con.execute("""SELECT version, trained_at, metrics FROM model_registry WHERE model_type = 'anchored'
+                          AND status = 'active' ORDER BY trained_at DESC LIMIT 1""").fetchone()
+    out["anchored"] = {"version": anch[0], "trained_at": anch[1], **json.loads(anch[2] or "{}")} if anch else None
     out["changelog"] = _records(con.execute("SELECT * FROM changelog ORDER BY ts DESC LIMIT 30").df())
     out["hypotheses"] = _records(con.execute("SELECT * FROM hypotheses ORDER BY created_at DESC LIMIT 20").df())
     return out

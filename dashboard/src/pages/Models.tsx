@@ -35,6 +35,20 @@ export default function Models() {
     .map((a) => ({ key: a.removed, label: a.removed.replace(/_/g, " "), v: a.delta_nll, lo: a.ci_lo, hi: a.ci_hi,
                    color: a.verdict === "helps" ? "var(--c1)" : a.verdict === "hurts" ? "var(--c2)" : "var(--muted)" }));
 
+  const anch = data.anchored;
+  const STAT_SHORT: Record<string, string> = { pts: "pts", reb: "reb", ast: "ast", pra: "PRA" };
+  const marketRows = anch ? [
+    ...(anch.raw_model?.n ? [{ key: "raw", label: "Model as-is", v: anch.raw_model.delta, lo: anch.raw_model.ci_lo,
+                              hi: anch.raw_model.ci_hi, color: "var(--c2)" }] : []),
+    ...(anch.overall?.n ? [{ key: "all", label: "Anchored, all", v: anch.overall.delta, lo: anch.overall.ci_lo,
+                            hi: anch.overall.ci_hi, color: "var(--c1)" }] : []),
+    ...anch.segments.filter((g) => g.n).sort((a, b) => a.delta - b.delta).map((g) => {
+      const [fam, st] = g.segment.split(":");
+      return { key: g.segment, label: `${fam} · ${STAT_SHORT[st] ?? st}`, v: g.delta, lo: g.ci_lo, hi: g.ci_hi,
+               color: g.eligible ? "var(--c1)" : "var(--muted)" };
+    }),
+  ] : [];
+
   return (
     <Page title="Models"
           lede="Every model is scored the same way: refit month by month from October 2022 on earlier data only, then scored on
@@ -54,6 +68,21 @@ export default function Models() {
           <div className="muted small">80% intervals contain the result {fmt.pct(cov?.value, 1)} of the time (target 80%).</div>
         </div>
       </div>
+
+      {anch && (
+        <div className="card section">
+          <h2>Versus the betting market (settled lines)</h2>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            Predicting the stat is the easy part; a bet needs a better probability than the market's. On {anch.n_test.toLocaleString()} settled
+            props scored week by week (each week fit only on earlier weeks), the model is anchored to the no-vig market and trusted only as far
+            as it has earned, per archetype family and stat. A group can get bets only when its whole interval is left of zero.
+            {" "}<b style={{ color: "var(--ink)" }}>{anch.eligible.length ? `Eligible now: ${anch.eligible.join(", ")}.` : "No group has earned bets yet, so policy v3 would place none."}</b>
+          </p>
+          <CIRows rows={marketRows} label="Δ log loss vs the market (left of zero = better than the market)" />
+          <div className="muted small">Refit weekly · {fmt.date(anch.trained_at)} · {anch.n_settled.toLocaleString()} settled props.
+            Policy v3 runs in shadow next to v2 until a group qualifies.</div>
+        </div>
+      )}
 
       <div className="card section">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
