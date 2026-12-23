@@ -16,7 +16,9 @@ dependencies = [
   "python-dotenv",
   "pdfplumber",
   "tzdata",
-  "scikit-learn",
+  # Pinned: saved role models and calibrators are pickles that only load safely in the version that
+  # made them. To upgrade, refit those models with the new version first.
+  "scikit-learn==1.9.1",
   "joblib",
   "pyarrow",
   "statsmodels",
