@@ -1,5 +1,5 @@
-import { Loading, Page, Tile } from "../components";
-import { STAT_NAME, fmt, useData } from "../lib";
+import { Loading, Page, PlayerLink, Tile } from "../components";
+import { STAT_NAME, fmt, go, shortReason, useData } from "../lib";
 import type { Bets, Meta, Models, Today } from "../types";
 
 const RUN_KIND: Record<string, string> = {
@@ -9,11 +9,6 @@ const RUN_NOTE: Record<string, string> = {
   pick: "Runs automatically about an hour before each game, once the injury report is out. Bets placed here count.",
   dry: "A test run: it goes through every step but its bets don't touch the bankroll.",
   manual: "Started by hand.",
-};
-/** One short line on why a prop was passed: every rule it failed (first clause of each), the first one first. */
-const shortReason = (d: { reason: string; reasons?: string[] }) => {
-  const all = d.reasons?.length ? d.reasons : [d.reason];
-  return all.map((r) => r.split(/[;:]/)[0].replace(/\.$/, "").trim()).join(" · ");
 };
 const slateDay = (s: string) => new Date(s.slice(0, 10) + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
@@ -52,8 +47,8 @@ function LatestRun({ today }: { today: Today | null | undefined }) {
           <div className="explain" style={{ marginTop: 16 }}>Where the model disagrees most with the market:</div>
           <ul className="disagree-list">
             {biggest.map((d, i) => (
-              <li key={i} onClick={() => (window.location.hash = `#/player/${d.player_id}?stat=${d.stat}&from=overview`)}>
-                <div><b>{d.player_name}</b> <span className="muted">· {d.side === "over" ? "Over" : "Under"} {d.line} {STAT_NAME[d.stat]?.toLowerCase()}</span></div>
+              <li key={i} onClick={() => go(`player/${d.player_id}?stat=${d.stat}&from=overview`)}>
+                <div><b><PlayerLink id={d.player_id} stat={d.stat} from="overview">{d.player_name}</PlayerLink></b> <span className="muted">· {d.side === "over" ? "Over" : "Under"} {d.line} {STAT_NAME[d.stat]?.toLowerCase()}</span></div>
                 <div className="small">Model expects {fmt.n(d.model_mean)} · chance {fmt.pct(d.market_p, 0)} market → {fmt.pct(d.model_p, 0)} model</div>
                 <div className="small muted">{d.decision === "bet" ? "Bet" : `Pass: ${shortReason(d)}`}</div>
               </li>
@@ -63,8 +58,8 @@ function LatestRun({ today }: { today: Today | null | undefined }) {
             <thead><tr><th>Player</th><th>Prop</th><th className="num">Model expects</th><th className="num">Chance: market → model</th><th>Decision</th></tr></thead>
             <tbody>
               {biggest.map((d, i) => (
-                <tr key={i} className="link" onClick={() => (window.location.hash = `#/player/${d.player_id}?stat=${d.stat}&from=overview`)}>
-                  <td>{d.player_name}</td>
+                <tr key={i} className="link" onClick={() => go(`player/${d.player_id}?stat=${d.stat}&from=overview`)}>
+                  <td><PlayerLink id={d.player_id} stat={d.stat} from="overview">{d.player_name}</PlayerLink></td>
                   <td>{d.side === "over" ? "Over" : "Under"} {d.line} {STAT_NAME[d.stat]?.toLowerCase()}</td>
                   <td className="num">{fmt.n(d.model_mean)}</td>
                   <td className="num">{fmt.pct(d.market_p, 0)} → {fmt.pct(d.model_p, 0)}</td>
@@ -84,11 +79,11 @@ function LatestRun({ today }: { today: Today | null | undefined }) {
 }
 
 export default function Overview() {
-  const meta = useData<Meta>("meta").data;
+  const { data: meta, error } = useData<Meta>("meta");
   const bets = useData<Bets>("bets").data;
   const models = useData<Models>("models").data;
   const today = useData<Today>("today").data;
-  if (!meta) return <Loading />;
+  if (!meta) return <Loading error={error} />;
   const s = bets?.summary;
   const rows = models?.main?.results ?? [];
   const lgbm = (stat: string) => rows.find((r) => r.model === "lgbm_nb" && r.stat === stat && r.metric === "delta_nll");
@@ -109,7 +104,7 @@ export default function Overview() {
                 </div>
                 {s?.roi != null ? `ROI ${fmt.signedPct(s.roi)} · ` : ""}{Math.max(0, 300 - (s?.bets ?? 0))} more until returns mean much
               </>} />
-        <Tile label="Beat the closing line" value={s?.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"}
+        <Tile label="Average closing-line value" value={s?.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"}
               sub="how far the market moved toward our side after we bet (the best early sign of a real edge)" />
         <Tile label="Beats a simple average" value={`${wins} of 7`} sub="stats where the model clearly predicts better than each player's recent average" />
       </div>

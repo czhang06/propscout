@@ -9,7 +9,8 @@ export function load<T>(name: string): Promise<T> {
     cache.set(name, fetch(`data/${name}.json`).then((r) => {
       if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
       return r.json();
-    }).then((d) => { loaded.set(name, d); return d; }));
+    }).then((d) => { loaded.set(name, d); return d; },
+      (e) => { cache.delete(name); throw e; })); // forget a failure, so the next visit tries again
   }
   return cache.get(name) as Promise<T>;
 }
@@ -88,6 +89,12 @@ export function useSessionState<T>(key: string, initial: T): [T, (v: T) => void]
 export function prefetchAll() {
   ["meta", "today", "clusters", "bets", "models", "performance"].forEach((n) => load(n).catch(() => undefined));
 }
+
+/** One short line on why a prop was passed: every rule it failed (first clause of each), the first one first. */
+export const shortReason = (d: { reason: string; reasons?: string[] }) => {
+  const all = d.reasons?.length ? d.reasons : [d.reason];
+  return all.map((r) => r.split(/[;:]/)[0].replace(/\.$/, "").trim()).join(" · ");
+};
 
 export const headshot = (id: number) => `https://cdn.nba.com/headshots/nba/latest/260x190/${id}.png`;
 
