@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 
@@ -31,6 +32,20 @@ LINED_STATS = ("pts", "reb", "ast", "pra")  # the markets SharpAPI logs
 # stat. The weekly challenge keeps trying it on recent games.
 CHAMPION_CONFIG = {"exclude_groups": ["comparables", "archetype"]}
 
+# LightGBM + PyTorch MLP, their distributions averaged 50/50 (models/ensemble.py).
+ENSEMBLE = "lgbm+mlp"
+NEEDS_TORCH = (ENSEMBLE,)
+
+
+def torch_available() -> bool:
+    """PyTorch is optional (the Docker image leaves it out). Really import it: a broken
+    install must count as missing."""
+    try:
+        import torch  # noqa: F401
+        return True
+    except Exception:
+        return False
+
 
 def load_groups(con: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
     groups: dict[str, list[str]] = {}
@@ -48,6 +63,15 @@ def build(model_type: str, groups: dict[str, list[str]], cfg: dict | None = None
         return LGBMDistribution(groups, exclude_groups=tuple(cfg.get("exclude_groups", ())))
     if model_type == "glm":
         return CountRegression(exclude_groups=tuple(cfg.get("exclude_groups", ())))
+    if model_type == ENSEMBLE:
+        if not torch_available():
+            raise RuntimeError(f"{model_type} needs PyTorch, which isn't installed: build the image with "
+                               "--build-arg WITH_TORCH=1, or pip install -e .[torch]")
+        from ..models.ensemble import PmfAverage
+        from ..models.torch_mlp import TorchMLP
+        ex = tuple(cfg.get("exclude_groups", ()))
+        return PmfAverage([LGBMDistribution(groups, exclude_groups=ex),
+                           TorchMLP(groups, exclude_groups=ex, threads=min(8, os.cpu_count() or 1))])
     if model_type in BASELINES:
         return BASELINES[model_type]()
     raise ValueError(model_type)
@@ -96,10 +120,20 @@ def set_champion(con: duckdb.DuckDBPyConnection, version: str, reason: str, evid
 
 
 def champion(con: duckdb.DuckDBPyConnection, stat: str) -> tuple[str, object] | None:
-    row = con.execute("""SELECT version, path FROM model_registry WHERE stat = ? AND status = 'champion'
+    row = con.execute("""SELECT version, path, model_type FROM model_registry WHERE stat = ? AND status = 'champion'
                          ORDER BY trained_at DESC LIMIT 1""", [stat]).fetchone()
     if not row:
         return None
+    if row[2] in NEEDS_TORCH and not torch_available():
+        # An ensemble was promoted but this image has no PyTorch. Keep the pick run going on the
+        # newest retired LightGBM champion; its own version is what gets recorded with the bets.
+        old = con.execute("""SELECT version, path FROM model_registry WHERE stat = ? AND status = 'retired'
+                             AND model_type = 'lgbm' ORDER BY trained_at DESC LIMIT 1""", [stat]).fetchone()
+        if not old:
+            raise RuntimeError(f"champion {row[0]} needs PyTorch, which isn't installed, and {stat} has no "
+                               "earlier LightGBM champion to fall back to")
+        log.error("champion %s needs PyTorch, which isn't installed; using %s instead", row[0], old[0])
+        row = old
     return row[0], joblib.load(model_file(row[1]))
 
 

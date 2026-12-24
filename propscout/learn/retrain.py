@@ -17,6 +17,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+from .. import config
 from ..eval import harness, metrics
 from . import registry
 
@@ -28,6 +29,8 @@ CHALLENGERS = [
     ("lgbm", {}),                                   # comparables back in, in case they start to help
     ("glm", {}),
 ]
+# LightGBM + PyTorch MLP on the champion's features. Tried only when config.ensemble_challenger() is on.
+ENSEMBLE_CHALLENGER = (registry.ENSEMBLE, {"exclude_groups": ["comparables"]})
 HOLDOUT_WEEKS = 8
 
 
@@ -36,31 +39,66 @@ def _score(model, train: pd.DataFrame, test: pd.DataFrame, stat: str) -> np.ndar
     return metrics.nll(model.predict(test, stat), test[stat].to_numpy(int))
 
 
-def challenge(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, stat: str,
-              challengers=CHALLENGERS, holdout_weeks: int = HOLDOUT_WEEKS) -> dict:
-    row = con.execute("SELECT version, model_type, config FROM model_registry WHERE stat = ? AND status = 'champion'",
-                      [stat]).fetchone()
-    if row is None:
-        raise RuntimeError(f"no champion for {stat}; run bootstrap first")
-    champ_version, champ_type, champ_cfg = row[0], row[1], json.loads(row[2] or "{}")
-    groups = registry.load_groups(con)
+def weekly_challengers() -> list[tuple[str, dict]]:
+    """CHALLENGERS, plus the LightGBM + PyTorch average when its flag is on and PyTorch is there."""
+    if not config.ensemble_challenger():
+        return CHALLENGERS
+    if not registry.torch_available():
+        log.warning("PROPSCOUT_ENSEMBLE_CHALLENGER is on but PyTorch isn't installed; "
+                    "running the weekly check without the ensemble")
+        return CHALLENGERS
+    return [*CHALLENGERS, ENSEMBLE_CHALLENGER]
+
+
+def compare(feats: pd.DataFrame, stat: str, champ_type: str, champ_cfg: dict, challengers: list, groups: dict,
+            holdout_weeks: int = HOLDOUT_WEEKS) -> dict:
+    """The gate's measurement: score the champion's config and each challenger on the holdout.
+    Reads and writes no registry, so learn/ensemble_report.py can run it without promoting anything."""
     dates = pd.to_datetime(feats["game_date"])
     start = dates[feats[stat].notna()].max() - timedelta(weeks=holdout_weeks)
     train = feats[(dates < start) & feats[stat].notna()]
     test = feats[harness.eval_mask(feats, stat) & (dates >= start) & (feats["min_ewm4"] >= harness.ROTATION_MIN)]
     base = _score(registry.build(champ_type, groups, champ_cfg), train, test, stat)
-    results = []
+    results, failed = [], []
     for mtype, cfg in challengers:
         if mtype == champ_type and cfg == champ_cfg:
             continue
-        diff = _score(registry.build(mtype, groups, cfg), train, test, stat) - base
+        try:
+            diff = _score(registry.build(mtype, groups, cfg), train, test, stat) - base
+        except Exception as e:
+            if mtype not in registry.NEEDS_TORCH:
+                raise
+            # The optional PyTorch candidate must never take the weekly job down with it.
+            log.exception("%s: challenger %s failed; carrying on without it", stat, mtype)
+            failed.append({"model_type": mtype, "config": cfg, "error": str(e)})
+            continue
         m, lo_d, hi_d = harness.bootstrap_mean(diff, test["game_date"].to_numpy())
         _, lo_p, hi_p = harness.bootstrap_mean(diff, test["player_id"].to_numpy())
         results.append({"model_type": mtype, "config": cfg, "delta_nll": m,
                         "ci_lo": min(lo_d, lo_p), "ci_hi": max(hi_d, hi_p), "n": len(test)})
-    winners = [r for r in results if r["ci_hi"] < 0]
-    evidence = {"holdout_start": str(start.date()), "n_test": len(test), "champion": champ_version,
-                "champion_nll": float(base.mean()), "challengers": results}
+    out = {"holdout_start": str(start.date()), "n_test": len(test), "champion_nll": float(base.mean()),
+           "challengers": results}
+    return {**out, "failed": failed} if failed else out
+
+
+def challenge(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, stat: str,
+              challengers: list | None = None, holdout_weeks: int = HOLDOUT_WEEKS) -> dict:
+    row = con.execute("SELECT version, model_type, config FROM model_registry WHERE stat = ? AND status = 'champion'",
+                      [stat]).fetchone()
+    if row is None:
+        raise RuntimeError(f"no champion for {stat}; run bootstrap first")
+    champ_version, champ_type, champ_cfg = row[0], row[1], json.loads(row[2] or "{}")
+    if challengers is None:
+        challengers = weekly_challengers()
+    refresh = "refresh: no challenger clearly better; same config, newer data"
+    if champ_type in registry.NEEDS_TORCH and not registry.torch_available():
+        log.error("%s: champion %s needs PyTorch, which isn't installed; going back to LightGBM", stat, champ_version)
+        refresh = f"PyTorch isn't installed, so {champ_version} can't be retrained; back to LightGBM"
+        champ_type = "lgbm"
+    groups = registry.load_groups(con)
+    res = compare(feats, stat, champ_type, champ_cfg, challengers, groups, holdout_weeks)
+    winners = [r for r in res["challengers"] if r["ci_hi"] < 0]
+    evidence = {"holdout_start": res["holdout_start"], "n_test": res["n_test"], "champion": champ_version, **res}
     if winners:
         best = min(winners, key=lambda r: r["delta_nll"])
         v = registry.train_and_register(con, feats, stat, best["model_type"], best["config"],
@@ -70,7 +108,7 @@ def challenge(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, stat: str,
         decision = "promoted"
     else:
         v = registry.train_and_register(con, feats, stat, champ_type, champ_cfg, metrics=evidence, groups=groups)
-        registry.set_champion(con, v, "refresh: no challenger clearly better; same config, newer data", evidence)
+        registry.set_champion(con, v, refresh, evidence)
         decision = "refreshed"
     registry.train_and_register(con, feats, stat, "glm", {}, status="explainer", groups=groups)
     log.info("%s: %s -> %s", stat, decision, v)

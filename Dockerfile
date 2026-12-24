@@ -35,6 +35,13 @@ WORKDIR /app
 COPY pyproject.toml ./
 RUN mkdir propscout && touch propscout/__init__.py \
  && pip install . && pip uninstall -y propscout && rm -rf propscout build *.egg-info
+# Opt-in: PyTorch (CPU-only wheel) for the ensemble challenger, docs/decisions/ensemble.md.
+#   docker build --build-arg WITH_TORCH=1 .
+# The published image doesn't set it, so it has no PyTorch.
+ARG WITH_TORCH=0
+ARG TORCH_VERSION=2.15.0
+RUN if [ "$WITH_TORCH" = 1 ]; then \
+      pip install "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cpu; fi
 COPY propscout/ propscout/
 RUN pip install --no-deps .
 COPY --from=web /web/dist dashboard/dist
