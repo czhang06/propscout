@@ -47,7 +47,14 @@ export function Skeleton({ h = 16, w = "100%" }: { h?: number; w?: number | stri
 }
 
 export function Loading({ error }: { error?: string | null }) {
-  if (error) return <div className="empty">Couldn't load data ({error}). Run `propscout export`.</div>;
+  if (error) {
+    return (
+      <div className="empty" role="alert">This page's data didn't load.{" "}
+        {PUBLIC_DEMO ? "It may be updating, or your connection dropped." : <>Run <code>propscout export</code>, then try again. ({error})</>}
+        <div className="clear"><button className="chip on" onClick={() => window.location.reload()}>Try again</button></div>
+      </div>
+    );
+  }
   return (
     <div aria-busy>
       <Skeleton h={30} w="35%" /><Skeleton h={16} w="65%" />
@@ -55,6 +62,11 @@ export function Loading({ error }: { error?: string | null }) {
       <Skeleton h={320} />
     </div>
   );
+}
+
+/** A player's name as a real link, so keyboards and screen readers can open the page too. */
+export function PlayerLink({ id, stat, from, children }: { id?: number; stat: string; from: string; children: ReactNode }) {
+  return <a className="plink" href={`#/player/${id}?stat=${stat}&from=${from}`} onClick={(e) => e.stopPropagation()}>{children}</a>;
 }
 
 export function Status({ s }: { s: string }) {

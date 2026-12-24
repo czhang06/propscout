@@ -402,7 +402,7 @@ button.card:hover { border-color: var(--edge); }
 
 /* Public demo build */
 .jersey { align-items: center; background: var(--surface-2); }
-.demo-note { max-width: 1180px; margin: 10px auto 0; padding: 8px 14px; border-radius: 10px; font-size: 13px;
+.demo-note { max-width: 1180px; margin: 10px auto 24px; padding: 8px 14px; border-radius: 10px; font-size: 13px;
   color: var(--muted); background: var(--surface); border: 1px solid var(--line); }
 .demo-note a { color: inherit; text-decoration: underline; }
 .gh-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; padding: 6px 12px; border-radius: 999px;
@@ -421,3 +421,44 @@ button.card:hover { border-color: var(--edge); }
 .takeaway { margin: -8px 0 14px; color: var(--ink-2); max-width: 70ch; }
 .takeaway b { color: var(--ink); font-weight: 600; }
 .datatable summary:hover { color: var(--ink); }
+
+/* ---------- design-review fixes (2026-12-23) ---------- */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.plink:hover, .plink:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+button.link-quiet { background: transparent; border-width: 0 0 1px; border-radius: 0; padding: 0; }
+.empty code { font-family: var(--mono); font-size: 12px; }
+.empty .chip { margin-top: 4px; }
+
+/* Today: why a prop was passed, without opening the row */
+.drow-main { grid-template-areas: "who prob verdict" "who prob why"; grid-template-columns: minmax(180px, 1.2fr) minmax(200px, 1.4fr) 190px; row-gap: 4px; }
+.drow-who { grid-area: who; } .prob { grid-area: prob; } .drow-verdict { grid-area: verdict; }
+.drow-why { grid-area: why; color: var(--muted); font-size: 11px; line-height: 1.35; text-align: right; padding-right: 18px; }
+
+/* Bets: stacked rows on phones, a table elsewhere */
+.betlist { display: none; list-style: none; padding: 0; margin: 0; }
+.betlist li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--ink-2); }
+.betlist li:first-child { border-top: 0; }
+.betlist li b { color: var(--ink); font-weight: 600; }
+.betlist li.old { opacity: .6; }
+.betrow { display: flex; justify-content: space-between; gap: 12px; }
+.why summary { cursor: pointer; color: var(--ink-2); font-size: 12px; padding: 10px 0; }
+.why .explain { margin-top: 0; }
+.whybtn { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.whybtn:hover, .whybtn[aria-expanded="true"] { color: var(--ink); border-color: var(--ink-2); }
+
+/* Player header: beside the photo on wide screens, chips on their own row on phones */
+.phead { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "img name" "img chips"; grid-template-rows: 1fr auto; column-gap: 24px; row-gap: 14px; margin: 14px 0 28px; }
+.phead .headshot { grid-area: img; } .phead .pname { grid-area: name; align-self: end; } .phead .rolechips { grid-area: chips; }
+
+@media (max-width: 720px) {
+  .drow-main { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who verdict" "prob prob" "why why"; gap: 8px 12px; }
+  .drow-why { text-align: left; padding-right: 0; }
+}
+@media (max-width: 560px) {
+  .betlist { display: block; }
+  .bettable { display: none; }
+  .phead { grid-template-areas: "img name" "chips chips"; column-gap: 16px; }
+  .phead .pname { align-self: center; }
+  .phead .headshot { width: 104px !important; height: 92px !important; }
+  .phead .headshot svg, .phead .headshot img { width: 100%; height: 100%; }
+}

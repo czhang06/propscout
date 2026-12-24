@@ -15,9 +15,9 @@ export default function App() {
   const [page, arg] = useRoute();
   const meta = useData<Meta>("meta").data;
   useEffect(prefetchAll, []);
-  // A player page opened from a prop belongs to Today (or Overview); opened from the role map, to Players.
+  // A player page opened from a prop belongs to Today (or Overview, or Bets); opened from the role map, to Players.
   const from = routeQuery().get("from");
-  const active = page === "player" ? (from === "today" || from === "overview" ? from : "players") : page;
+  const active = page === "player" ? (["today", "overview", "bets"].includes(from ?? "") ? from : "players") : page;
   // On phones the tab bar scrolls sideways: keep the current tab in view.
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {

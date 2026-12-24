@@ -22,10 +22,12 @@ function runs(points: TimePoint[]): TimePoint[][] {
 
 /** Values over calendar time on one axis: lines or bars, an optional named reference line, an optional
  *  shaded band, and model-version markers. Hover, tap or use the arrow keys to read a point. */
-export function TimeChart({ label, series, bars, domain, yTicks, yFormat, yLabel, refLine, band, markers = [], minSpan = 0, height = 230 }: {
+export function TimeChart({ label, series, bars, domain, yTicks, yFormat, yLabel, refLine, band, markers = [], minSpan = 0, height = 230,
+  note = "The same values are in the table below.", xNote }: {
   label: string; series?: TimeSeries[]; bars?: TimePoint[]; domain: [number, number]; yTicks?: number;
   yFormat: (v: number) => string; yLabel: string; refLine?: { y: number; label: string };
   band?: { t: number; lo: number; hi: number }[]; markers?: Marker[]; minSpan?: number; height?: number;
+  note?: string; xNote?: string;
 }) {
   const { attach, w } = useWidth(520);
   const [at, setAt] = useState<number | null>(null);
@@ -69,7 +71,7 @@ export function TimeChart({ label, series, bars, domain, yTicks, yFormat, yLabel
 
   return (
     <div ref={attach} className="chart-box" style={{ position: "relative" }}>
-      <svg className="chart timechart" width={w} height={height} role="img" aria-label={`${label}. The same values are in the table below.`} tabIndex={0}
+      <svg className="chart timechart" width={w} height={height} role="img" aria-label={`${label}. ${note}`} tabIndex={0}
            onKeyDown={onKey} onBlur={() => setAt(null)} onPointerDown={(e) => pick(e.clientX, e.currentTarget)}
            onPointerMove={(e) => pick(e.clientX, e.currentTarget)} onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(null); }}>
         <g transform={`translate(${M.l},${M.t})`}>
@@ -77,7 +79,7 @@ export function TimeChart({ label, series, bars, domain, yTicks, yFormat, yLabel
           {y.ticks(yTicks ?? 4).map((t) => <text key={t} x={-8} y={y(t)} dy="0.32em" textAnchor="end">{yFormat(t)}</text>)}
           {xTicks.map((t) => <text key={t} x={x(t)} y={ih + 16} textAnchor={long ? "middle" : "start"}>{tickText(t)}</text>)}
           <text className="axis-label" x={0} y={ih + 34}>{yLabel}</text>
-          <text className="axis-label" x={iw} y={ih + 34} textAnchor="end">{long ? "week by week" : "week starting"}</text>
+          <text className="axis-label" x={iw} y={ih + 34} textAnchor="end">{xNote ?? (long ? "week by week" : "week starting")}</text>
           {band?.map((b) => <rect key={b.t} x={x(b.t - 3.5 * DAY)} width={x(b.t + 3.5 * DAY) - x(b.t - 3.5 * DAY)}
                                   y={y(b.hi)} height={y(b.lo) - y(b.hi)} fill="var(--muted)" opacity={0.16} />)}
           {markers.map((m) => m.strong

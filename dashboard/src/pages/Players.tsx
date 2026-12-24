@@ -78,7 +78,7 @@ export default function Players() {
     <Page title="Player roles"
           lede={<>Every player with 150+ minutes this season ({data.season}). <strong>Archetypes</strong> group players on 15 stats at once:
             role size, shot diet, efficiency, creation, rebounding, defence and fouls. The other views each cover one part of the game.
-            Hover a dot to see the player and lines to their six most similar players; click to open their page.</>}>
+            Hover or tap a dot to see the player and lines to their six most similar players; click it (or tap again) to open their page.</>}>
       <div className="toolbar roles">
         <div className="seg" role="tablist">
           {VIEWS.filter(([k]) => data.axes[k]).map(([k, label]) => (
@@ -88,7 +88,7 @@ export default function Players() {
           ))}
         </div>
         <div className="finder">
-          <input className="search" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)}
+          <input className="search" type="search" aria-label="Find a player" placeholder="Find a player" value={q} onChange={(e) => setQ(e.target.value)}
                  onKeyDown={(e) => e.key === "Enter" && matches[0] && go(`player/${matches[0].id}`)}
                  onBlur={() => setTimeout(() => setLocate(null), 150)} />
           {q.length >= 2 && matches.length === 0 && (
@@ -113,8 +113,8 @@ export default function Players() {
           <div className="maphead">
             {ax.map ? (
               <div className="seg small">
-                <button className={mode === "map" ? "on" : ""} onClick={() => setLayout("map")}>Similarity map</button>
-                <button className={mode === "axes" ? "on" : ""} onClick={() => setLayout("axes")}>Pick two stats</button>
+                <button aria-pressed={mode === "map"} className={mode === "map" ? "on" : ""} onClick={() => setLayout("map")}>Similarity map</button>
+                <button aria-pressed={mode === "axes"} className={mode === "axes" ? "on" : ""} onClick={() => setLayout("axes")}>Pick two stats</button>
               </div>
             ) : <span className="muted small">Colour: role from all of this view's stats</span>}
             {mode === "axes" && (
