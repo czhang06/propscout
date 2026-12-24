@@ -134,7 +134,7 @@ Once a week, after Monday's settlement and retraining, `propscout/monitor` score
 
 The NLL and coverage rules are weak on their own: they caught the 10% error in 17 and 3 of 107 weeks. Three of the 11 unexplained weeks are the first full week of the playoffs and two the last week of the regular season.
 
-The first live run also found a real gap: starting lineups had not been loaded since 2026-11-25, so `started_last` was empty in almost every prediction. It is fixed (below).
+The first live run also found a real gap: starting lineups had not been loaded since 2026-11-25, so `started_last` was empty in almost every prediction. It is fixed (above).
 
 ```bash
 propscout monitor run             # score finished weeks now
