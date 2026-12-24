@@ -30,7 +30,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
-# Experimental MLP (models/torch_mlp.py); not in the Docker image.
+# MLP and ensemble challenger (models/torch_mlp.py, off by default); in the Docker image only
+# when built with --build-arg WITH_TORCH=1.
 # CPU wheel: pip install torch --index-url https://download.pytorch.org/whl/cpu
 torch = ["torch"]
 

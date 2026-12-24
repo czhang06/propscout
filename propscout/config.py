@@ -40,6 +40,12 @@ PROP_MARKETS = (
 )
 
 
+def ensemble_challenger() -> bool:
+    """Should the weekly gate also try the LightGBM + PyTorch average? Off unless
+    PROPSCOUT_ENSEMBLE_CHALLENGER is 1/true/yes/on (docs/decisions/ensemble.md)."""
+    return os.environ.get("PROPSCOUT_ENSEMBLE_CHALLENGER", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def season_str(start_year: int) -> str:
     return f"{start_year}-{(start_year + 1) % 100:02d}"
 

@@ -33,6 +33,25 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
 
+  # The job above has no PyTorch, like the published image, so it proves the flag degrades safely.
+  # This one installs the CPU wheel and runs only the tests that need it. Publishing doesn't wait for it.
+  torch:
+    name: ensemble tests (PyTorch)
+    runs-on: ubuntu-latest
+    env:
+      PROPSCOUT_DATA: /tmp/propscout/data
+      PROPSCOUT_EXPORT: /tmp/propscout/export
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -rs tests/test_torch_mlp.py tests/test_ensemble_gate.py
+
   dashboard:
     name: dashboard build
     runs-on: ubuntu-latest
