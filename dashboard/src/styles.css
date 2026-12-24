@@ -417,5 +417,7 @@ button.card:hover { border-color: var(--edge); }
 .chart text.halo { fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
 .legend svg { vertical-align: -1px; margin-right: 4px; }
 .datatable { margin-top: 12px; }
-.datatable summary { cursor: pointer; color: var(--ink-2); font-size: 13px; padding: 8px 0; }
+.datatable summary { cursor: pointer; color: var(--ink-2); font-size: 13px; padding: 12px 0; min-height: 44px; }
+.takeaway { margin: -8px 0 14px; color: var(--ink-2); max-width: 70ch; }
+.takeaway b { color: var(--ink); font-weight: 600; }
 .datatable summary:hover { color: var(--ink); }

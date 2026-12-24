@@ -81,7 +81,12 @@ export default function Performance() {
   const verdict = cal && (cal.delta_lo == null || cal.delta_hi == null ? "Too few game days to compare them yet."
     : cal.delta_lo > 0 ? "The market's probabilities are better, and the gap is larger than chance would explain."
     : cal.delta_hi < 0 ? "The model's probabilities scored better over this period." : "The difference is within chance.");
+  // Pooled over the live weeks shown, weighted by player-games.
+  const live = weeks.filter((w) => w.source === "live" && w.n_coverage80);
+  const nCov = live.reduce((a, w) => a + w.n_coverage80!, 0);
+  const cov = nCov ? live.reduce((a, w) => a + w.coverage80! * w.n_coverage80!, 0) / nCov : null;
   const { bets } = data;
+  const nBets = bets.days.reduce((a, d) => a + d.bets, 0), units = bets.days.at(-1)?.units;
   const partialBets = (week: string) => data.last_game != null && utc(week) + 6 * DAY > utc(data.last_game);
 
   const Key = (
@@ -108,16 +113,18 @@ export default function Performance() {
       <div className="grid g2">
         <div className="card">
           <h2>Forecast error (NLL)</h2>
+          <p className="takeaway">How surprised the forecast was by each result, on average.</p>
           <TimeChart label={`${STAT_NAME[stat]} forecast error by week`} series={weekly("nll", (v) => v.toFixed(3))} domain={domain} markers={markers}
                      yFormat={(v) => v.toFixed(2)} yLabel="NLL, lower is better" minSpan={0.3} />
-          <div className="muted small">Negative log-likelihood: how surprised the forecast was by the result. It also depends on who played that week, and levels can't be compared between stats. Scored on players projected for 20+ minutes who played.</div>
+          <div className="muted small">Negative log-likelihood. It also depends on who played that week, and levels can't be compared between stats. Scored on players projected for 20+ minutes who played.</div>
         </div>
         <div className="card">
           <h2>80% range hit rate</h2>
+          <p className="takeaway">{cov != null ? <>{STAT_NAME[stat]} landed inside the model's 80% range <b>{fmt.pct(cov)}</b> of the time over the live weeks.</> : "No live weeks yet."}</p>
           <TimeChart label={`${STAT_NAME[stat]} 80% interval coverage by week`} series={weekly("coverage80", (v) => fmt.pct(v))} domain={domain} markers={markers}
                      yFormat={(v) => `${Math.round(v * 100)}%`} yLabel="results inside the range" band={band}
                      refLine={{ y: data.target_coverage, label: "80% target" }} minSpan={0.16} />
-          <div className="muted small">How often the result landed inside the model's 80% range. Shaded: where about 19 in 20 weeks would land by luck alone if the ranges were right.</div>
+          <div className="muted small">Shaded: where about 19 in 20 weeks would land by luck alone if the ranges were right.</div>
         </div>
       </div>
       <DataTable name="Weekly forecast metrics" head={["Week of", "Source", "NLL", "In 80% range", "Average miss", "Player-games"]}
@@ -126,6 +133,7 @@ export default function Performance() {
       <div className="card section">
         <h2>When it says 60%, does it happen 60% of the time?</h2>
         {cal ? <>
+          <p className="takeaway">{verdict}</p>
           <div className="legend small">
             <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--c1)" /></svg> Model</span>
             <span><svg width="12" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="var(--c2)" /></svg> Betting market, margin removed</span>
@@ -133,7 +141,7 @@ export default function Performance() {
           <CalibrationChart label={`${STAT_NAME[stat]} calibration of the chance of going over`} series={calSeries} />
           <div className="muted small">
             {cal.n.toLocaleString()} settled {STAT_NAME[stat].toLowerCase()} props at real lines, {day(cal.first)} to {day(cal.last)}. Bars are 95% intervals. Groups with fewer than {data.min_bin} props are only in the table.
-            {" "}Log loss (lower is better): model {cal.logloss_model.toFixed(4)}, market {cal.logloss_market.toFixed(4)}. <b style={{ color: "var(--ink)" }}>{verdict}</b>
+            {" "}Log loss (lower is better): model {cal.logloss_model.toFixed(4)}, market {cal.logloss_market.toFixed(4)}.
           </div>
           <DataTable name="Calibration" head={["Forecast", "Average predicted", "Went over", "95% interval", "Props"]}
             rows={(["model", "market"] as const).flatMap((k) => cal.bins[k].map((b) => [
@@ -143,8 +151,19 @@ export default function Performance() {
       </div>
 
       <div className="card section">
-        <h2>Paper bets: running total</h2>
+        <h2>Model changes ({STAT_NAME[stat].toLowerCase()})</h2>
+        <p className="muted small" style={{ marginTop: 0 }}>Each week, challengers are compared with the current model. One is promoted only if it is clearly better; otherwise the same model is refitted on newer games.
+          {" "}{promoted ? `${promoted} promoted so far, across all stats.` : "No challenger has been promoted so far, for any stat."}</p>
+        <div className="tablewrap" tabIndex={0} role="region" aria-label="Model changes (scrolls sideways on small screens)"><table className="t">
+          <thead><tr><th scope="col">Date</th><th scope="col">What happened</th><th scope="col">Trained on games through</th></tr></thead>
+          <tbody>{[...versions].reverse().map((v) => <tr key={v.version} title={v.version}><td>{day(v.ts)}</td><td>{KIND[v.kind]}</td><td>{day(v.trained_through)}</td></tr>)}</tbody>
+        </table></div>
+      </div>
+
+      <div className="card section">
+        <h2>Paper bets: running total (all stats)</h2>
         {bets.days.length ? <>
+          <p className="takeaway"><b>{fmt.signed(units)} units</b> after {nBets} settled bets. That is too few to judge returns.</p>
           <TimeChart label="Cumulative paper-bet units" domain={betDomain} markers={toMarkers(data.versions, betDomain)} yFormat={(v) => `${v}`} yLabel="units won or lost"
             refLine={{ y: 0, label: "" }}
             series={[{ key: "units", color: "var(--c1)", dots: false, step: true, points: [
@@ -152,7 +171,7 @@ export default function Performance() {
               ...bets.days.map((d): TimePoint => ({ t: utc(d.game_date) + DAY, y: d.units,
                 tip: <><b>{fmt.signed(d.units)} units</b><div className="muted">after {day(d.game_date)} · {fmt.signed(d.pnl)} on {d.bets} {d.bets === 1 ? "bet" : "bets"}</div></> })),
             ] }]} />
-          <div className="muted small">Virtual units (the bankroll began at 1,000), all policies together. {bets.days.reduce((a, d) => a + d.bets, 0)} settled, {bets.open} open. No real money. Too few bets to judge returns.</div>
+          <div className="muted small">Virtual units (the bankroll began at 1,000), all policies together. {bets.open} open. No real money.</div>
         </> : <div className="empty">No settled paper bets yet.</div>}
       </div>
       {bets.weeks.length > 0 && <>
@@ -164,7 +183,7 @@ export default function Performance() {
                 tip: <><b>{w.bets} bets</b><div className="muted">week of {day(w.week_start)}{partialBets(w.week_start) ? " (in progress)" : ""} · {w.won} won, {w.lost} lost</div></> }))} />
           </div>
           <div className="card">
-            <h2>Closing-line value</h2>
+            <h2>Closing-line value (CLV)</h2>
             <TimeChart label="Average closing-line value by week" domain={betDomain} yFormat={(v) => `${(v * 100).toFixed(0)}%`} yLabel="percentage points" refLine={{ y: 0, label: "" }}
               series={[{ key: "clv", color: "var(--c1)", points: bets.weeks.filter((w) => w.clv != null).map((w) => ({ t: mid(w.week_start), y: w.clv!, hollow: partialBets(w.week_start),
                 tip: <><b>{fmt.signedPct(w.clv)}</b><div className="muted">week of {day(w.week_start)} · {w.n_clv} of {w.bets} bets</div></> })) }]} />
@@ -175,16 +194,6 @@ export default function Performance() {
         <DataTable name="Paper bets by week" head={["Week of", "Bets", "Won–lost", "Units", "Running total", "CLV", "Bets with CLV"]}
           rows={bets.weeks.map((w) => [`${day(w.week_start)}${partialBets(w.week_start) ? " (in progress)" : ""}`, w.bets, `${w.won}–${w.lost}`, fmt.signed(w.pnl), fmt.signed(w.units), fmt.signedPct(w.clv), w.n_clv])} />
       </>}
-
-      <div className="card section">
-        <h2>Model changes ({STAT_NAME[stat].toLowerCase()})</h2>
-        <p className="muted small" style={{ marginTop: 0 }}>Each week, challengers are compared with the current model. One is promoted only if it is clearly better; otherwise the same model is refitted on newer games.
-          {" "}{promoted ? `${promoted} promoted so far, across all stats.` : "No challenger has been promoted so far, for any stat."}</p>
-        <div className="tablewrap" tabIndex={0} role="region" aria-label="Model changes (scrolls sideways on small screens)"><table className="t">
-          <thead><tr><th scope="col">Date</th><th scope="col">What happened</th><th scope="col">Trained on games through</th></tr></thead>
-          <tbody>{[...versions].reverse().map((v) => <tr key={v.version} title={v.version}><td>{day(v.ts)}</td><td>{KIND[v.kind]}</td><td>{day(v.trained_through)}</td></tr>)}</tbody>
-        </table></div>
-      </div>
     </Page>
   );
 }

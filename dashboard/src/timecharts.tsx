@@ -113,7 +113,7 @@ export function TimeChart({ label, series, bars, domain, yTicks, yFormat, yLabel
         </g>
       </svg>
       {at != null && (
-        <div className="hovercard" style={{ left: Math.max(0, Math.min(x(at) + M.l + 12, w - 214)), top: 4, width: 214 }}>
+        <div className="hovercard" role="status" style={{ left: Math.max(0, Math.min(x(at) + M.l + 12, w - 214)), top: 4, width: 214 }}>
           <div className="body small">
             {tips.map((p, i) => <div key={i} style={{ marginTop: i ? 8 : 0 }}>{p.tip}</div>)}
             {near.map((m) => <div key={`${m.t}${m.tip}`} className="muted" style={{ marginTop: 6 }}>{m.tip}</div>)}
@@ -181,7 +181,7 @@ export function CalibrationChart({ label, series, height = 340 }: { label: strin
         </g>
       </svg>
       {hi && (
-        <div className="hovercard" style={{ left: Math.max(0, Math.min(x(hi.p.x) + M.l + 14, w - 214)), top: Math.max(0, Math.min(y(hi.p.y), height - 120)), width: 214 }}>
+        <div className="hovercard" role="status" style={{ left: Math.max(0, Math.min(x(hi.p.x) + M.l + 14, w - 214)), top: Math.max(0, Math.min(y(hi.p.y), height - 120)), width: 214 }}>
           <div className="body small">
             <b>{(hi.p.y * 100).toFixed(1)}% went over</b>
             <div className="muted">{hi.s.label} said {(hi.p.x * 100).toFixed(1)}% · {hi.p.n} props</div>
