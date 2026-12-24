@@ -15,6 +15,7 @@
 # Public demo (GitHub Pages, deploy/demo/README.md):
 #   sudo bash setup.sh demo-key                  make the deploy key; prints the public half
 #   sudo bash setup.sh demo <owner/repo>         first push, then publish every 30 minutes
+#   sudo bash setup.sh demo-now                  newest image, rebuild the Performance data, publish
 #
 # deploy/vm/migrate.ps1 runs all of this from the Windows PC.
 set -euo pipefail
@@ -292,11 +293,23 @@ demo() {
   echo "Demo publishing on. Site: https://${repo%%/*}.github.io/${repo#*/}/"
 }
 
+# Everything here also happens by itself within a day of a merge (daily image pull, the export
+# after each run, the 30-minute publish timer); this does it in one go.
+demo_now() {
+  [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+  [ -x /usr/local/bin/propscout-publish-demo ] || { echo "run 'sudo bash setup.sh demo <owner/repo>' first"; exit 1; }
+  systemctl start propscout-update.service   # waits for the pull; CI publishes only tested images
+  docker run --rm --user $APP_UID:$APP_UID --cap-drop ALL --security-opt no-new-privileges \
+    -v $STATE:$STATE "$IMAGE" export-performance   # waits up to 2 minutes for a running tick
+  /usr/local/bin/propscout-publish-demo
+}
+
 case "${1:-}" in
   check) check ;;
   install) do_install ;;
   status) status ;;
   demo-key) demo_key ;;
   demo) demo "$@" ;;
-  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  demo-now) demo_now ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

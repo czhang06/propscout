@@ -4,7 +4,8 @@
   pick    just before each game's cutoff (tip - CUTOFF_MINUTES): line snapshot +
           the injury report in force at that moment
   close   just before tip (tip - CLOSE_MINUTES): line snapshot (closing line)
-  logs    first tick after 05:00 ET: refresh current-season game logs and schedule
+  logs    first tick after 05:00 ET: refresh current-season game logs, starters and schedule
+  monitor once a week, after that week's last 'logs': score the finished week (monitor/)
 Each action is recorded in tick_log so it runs once per key.
 """
 from __future__ import annotations
@@ -81,6 +82,16 @@ def _run_pick_agent(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> bool:
             return False
 
 
+def _run_monitor(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> None:
+    """Weekly model monitoring, last in the tick so it can't hold up or break anything else."""
+    try:
+        from .monitor import weekly
+        if weekly.run_if_due(con, now_utc):
+            _export(con)
+    except Exception:
+        log.exception("monitor failed")
+
+
 def run_tick(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None) -> list[tuple[str, str]]:
     now_utc = now_utc or datetime.now(timezone.utc).replace(tzinfo=None)
     season = config.season_for(now_utc.date())
@@ -94,6 +105,10 @@ def run_tick(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None) ->
         try:
             if kind == "logs":
                 nba.ingest_season_logs(con, season)
+                try:  # who started: a model input; must not block settlement or retraining
+                    log.info("starters: %d rows", nba.ingest_starters(con, season))
+                except Exception:
+                    log.exception("loading starters failed")
                 from .learn import loop
                 log.info("nightly: %s", loop.nightly(con, now_utc))
                 _export(con)
@@ -108,4 +123,5 @@ def run_tick(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None) ->
             log.exception("tick action %s %s failed", kind, key)
     if not due:
         log.debug("tick: nothing due")
+    _run_monitor(con, now_utc)
     return due

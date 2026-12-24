@@ -27,6 +27,23 @@ CUTOFF_MINUTES = 60
 # Snapshot taken this close to tip-off is treated as the closing line.
 CLOSE_MINUTES = 10
 
+# Closing-line value (agent/clv.py). A snapshot older than this before tip is not a closing line.
+CLOSE_MAX_AGE_MINUTES = 30
+# The snapshot this close to placed_at is the price that was really on offer for the bet.
+OFFER_MAX_GAP_MINUTES = 10
+# Negative-binomial dispersion (variance = mean + d * mean^2), used to compare prices at two
+# different lines. From past box scores: `propscout agent clv-check`.
+LINE_DISPERSION = {"pts": 0.124, "reb": 0.055, "ast": 0.055, "pra": 0.082}
+
+# The bar for claiming a betting edge (agent/record.py). Every condition must hold.
+# Set 2026-12-23, AFTER the first 108 bets had settled and been looked at, and before any later
+# result. Don't change it to fit results; a change needs a new date here and in the README.
+EDGE_BAR = {
+    "min_settled_bets": 400,   # settled bets with a measured CLV
+    "min_avg_clv": 0.0,        # average CLV must be above this
+    "min_return_ci_lo": 0.0,   # lower end of the 95% CI on return must be above this
+}
+
 # 2019-20 (bubble) and 2020-21 (COVID) are skipped on purpose.
 FIRST_SEASON = 2021
 

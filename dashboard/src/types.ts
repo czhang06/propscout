@@ -91,3 +91,26 @@ export type Anchored = {
   overall: VsMarket; raw_model: VsMarket;
   segments: (VsMarket & { segment: string; eligible: boolean | null; bias: number | null; beta: number | null })[];
 };
+
+export type WeekRow = {
+  stat: string; source: "live" | "backfill"; week_start: string; versions: string[]; partial: boolean;
+  nll?: number; mae?: number; coverage80?: number; n_nll?: number; n_mae?: number; n_coverage80?: number;
+};
+export type CalBin = { bin_lo: number; n: number; mean_pred: number; observed: number; lo: number | null; hi: number | null; drawn: boolean };
+export type Version = {
+  ts: string; stat: string; version: string; model_type: string; trained_through: string; detail: string;
+  kind: "promotion" | "refit" | "manual" | "initial";
+};
+type BetPeriod = { bets: number; won: number; lost: number; staked: number; pnl: number; units: number };
+export type Performance = {
+  last_game: string | null; target_coverage: number; live_origin: string; min_bin: number;
+  weekly: WeekRow[]; versions: Version[];
+  calibration: {
+    stat: string; n: number; first: string; last: string; logloss_model: number; logloss_market: number;
+    delta: number; delta_lo: number | null; delta_hi: number | null; bins: { model: CalBin[]; market: CalBin[] };
+  }[];
+  bets: {
+    days: (BetPeriod & { game_date: string })[]; weeks: (BetPeriod & { week_start: string; clv: number | null; n_clv: number })[];
+    open: number; clv: { mean: number | null; lo: number | null; hi: number | null; n: number; n_settled: number } | null;
+  };
+};

@@ -74,6 +74,27 @@ sudo docker run --rm --user 10001:10001 --env-file /etc/propscout/env \
   -v /var/lib/propscout:/var/lib/propscout ghcr.io/czhang06/propscout:latest agent status
 ```
 
+## Weekly model monitor
+
+There is nothing to install: the tick runs it after the first nightly run of each week, so it starts with the first image that contains it. To pull that image now, load the past-season history that ships with the code, and score the weeks so far:
+
+```bash
+sudo systemctl start propscout-update.service
+for c in load-backfill run; do
+  sudo docker run --rm --user 10001:10001 -v /var/lib/propscout:/var/lib/propscout \
+    ghcr.io/czhang06/propscout:latest monitor $c
+done
+```
+
+Both commands can be repeated safely. They hold the database for a few seconds, and a tick that starts in that time skips its turn, so avoid the 90 minutes before a tip-off.
+
+Alerts go to three places:
+- `journalctl -u propscout-tick | grep "MONITOR ALERT"`
+- `/var/lib/propscout/data/monitor_status.json`: `ok`, `alert`, `no_data` or `error`, with the reasons
+- the `monitor_alerts` table
+
+`propscout monitor status` prints the status file and exits 1 on an alert, an error or a check older than 9 days. No email or webhook is set up on the VM, so nothing is pushed to you.
+
 ## Going back to the PC
 
 1. On the VM, stop the schedule:

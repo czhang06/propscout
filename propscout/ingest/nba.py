@@ -34,6 +34,7 @@ except ImportError:  # pragma: no cover - plain requests still works from home I
 NBA_LIMITER = RateLimiter(min_interval=0.8, jitter=0.6)
 CACHE = DiskCache()
 CURRENT_TTL = 3 * 3600
+MAX_FAILURES = 3  # box scores in a row before ingest_starters stops for the night
 KEEP_GAME_PREFIXES = ("002", "004", "005")  # regular season, playoffs, play-in
 
 
@@ -165,18 +166,24 @@ def _starters_for_game(game_id: str) -> pd.DataFrame:
 
 
 def ingest_starters(con: duckdb.DuckDBPyConnection, season: str, max_games: int | None = None) -> int:
-    """Starter flags from per-game box scores. Resumable: skips games already stored."""
+    """Starter flags from per-game box scores. Resumable: skips games already stored. Gives up after
+    a few failures in a row, so an outage can't hold up the nightly job; the next run catches up."""
     todo = con.execute("""
         SELECT DISTINCT game_id FROM player_games
         WHERE season = ? AND game_id NOT IN (SELECT DISTINCT game_id FROM player_starts)
         ORDER BY game_id""", [season]).fetchall()
     todo = [g for (g,) in todo][:max_games]
-    n = 0
+    n = failed = 0
     for i, gid in enumerate(todo, 1):
         try:
             n += db.upsert(con, "player_starts", _starters_for_game(gid))
+            failed = 0
         except Exception as e:
             log.error("starters %s failed: %s", gid, e)
+            failed += 1
+            if failed == MAX_FAILURES:
+                log.error("starters: %d failures in a row, stopping at %d of %d games", failed, i, len(todo))
+                break
         if i % 50 == 0:
             log.info("starters %s: %d/%d games", season, i, len(todo))
     return n
