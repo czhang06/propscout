@@ -197,6 +197,13 @@ def clusters(con, season: str) -> dict:
     return out
 
 
+def player_predictions(con) -> pd.DataFrame:
+    """The newest price per player, game and stat, oldest slate first: the page reads the last row as "latest"."""
+    return con.execute("""SELECT p.*, r.slate_date FROM predictions p JOIN agent_runs r USING (run_id)
+                          QUALIFY row_number() OVER (PARTITION BY p.game_id, p.player_id, p.stat ORDER BY p.seen_at DESC) = 1
+                          ORDER BY r.slate_date, p.seen_at, p.stat""").df()
+
+
 def player_files(con, season: str, clusters_data: dict) -> int:
     pids = {p["id"] for ax in clusters_data["axes"].values() for p in ax["players"]}
     logs = con.execute("""SELECT player_id, game_date, opp_abbr, is_home, min, pts, reb, ast, pts + reb + ast AS pra,
@@ -209,9 +216,7 @@ def player_files(con, season: str, clusters_data: dict) -> int:
                            FROM player_comparables c JOIN player_games pg ON pg.player_id = c.comp_id
                            WHERE c.season = 'current' GROUP BY ALL ORDER BY c.player_id, c.rank""").df() \
         if con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name='player_comparables'").fetchall()[0][0] else pd.DataFrame()
-    preds = con.execute("""SELECT p.*, r.slate_date FROM predictions p JOIN agent_runs r USING (run_id)
-                           QUALIFY row_number() OVER (PARTITION BY p.game_id, p.player_id, p.stat ORDER BY p.seen_at DESC) = 1
-                           """).df()
+    preds = player_predictions(con)
     bets = con.execute("SELECT * FROM paper_bets ORDER BY placed_at").df()
     by_axis = {a: {p["id"]: p for p in ax["players"]} for a, ax in clusters_data["axes"].items()}
     tag_names = {a: {t["id"]: t["name"] for t in ax["tags"]} for a, ax in clusters_data["axes"].items()}

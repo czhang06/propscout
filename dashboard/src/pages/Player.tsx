@@ -7,6 +7,7 @@ import type { Player as P } from "../types";
 const STATS = ["pts", "reb", "ast", "pra"] as const;
 const AXIS_ORDINAL: Record<string, boolean> = { scoring: false, playmaking: false, rebounding: true };
 const FAMILY = ["var(--c1)", "var(--c2)", "var(--c3)"];
+const BACK_TO: Record<string, string> = { today: "today's decisions", overview: "overview", bets: "paper bets" };
 const AXIS_NAME: Record<string, string> = { archetype: "Archetype", scoring: "Scoring", playmaking: "Playmaking", rebounding: "Rebounding" };
 
 export default function Player({ id }: { id: string }) {
@@ -27,14 +28,15 @@ export default function Player({ id }: { id: string }) {
     <div>
       <a className="muted small" href={from ? `#/${from}` : "#/players"}
          onClick={(e) => { if (window.history.length > 1) { e.preventDefault(); window.history.back(); } }}>
-        ← Back{from === "today" ? " to today's decisions" : from === "overview" ? " to overview" : " to player roles"}
+        ← Back to {BACK_TO[from ?? ""] ?? "player roles"}
       </a>
-      <div style={{ display: "flex", gap: 24, alignItems: "flex-end", margin: "14px 0 28px" }}>
+      <div className="phead">
         <Headshot id={p.id} name={p.name} team={p.team} w={190} h={138} />
-        <div>
+        <div className="pname">
           <h1 style={{ marginBottom: 4 }}>{p.name}</h1>
           <div className="muted">{p.team} · {p.season} · {p.gp} games</div>
-          <div className="chips rolechips" style={{ marginTop: 14 }}>
+        </div>
+          <div className="chips rolechips">
             {Object.entries(p.roles).sort(([a], [b]) => (a === "archetype" ? -1 : b === "archetype" ? 1 : 0)).map(([axis, r]) => (
               <span key={axis} className={`chip ${axis === "archetype" ? "on" : ""}`} style={{ cursor: "default" }}
                     title={`${AXIS_NAME[axis] ?? axis}: ${fmt.pct(r.conf, 0)} confidence`}>
@@ -44,7 +46,6 @@ export default function Player({ id }: { id: string }) {
               </span>
             ))}
           </div>
-        </div>
       </div>
 
       <div className="grid g4">
@@ -58,10 +59,11 @@ export default function Player({ id }: { id: string }) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
           <h2 style={{ margin: 0 }}>Game by game</h2>
           <div className="chips">
-            {STATS.map((s) => <button key={s} className={`chip ${stat === s ? "on" : ""}`} onClick={() => setStat(s)}>{STAT_NAME[s]}</button>)}
+            {STATS.map((s) => <button key={s} className={`chip ${stat === s ? "on" : ""}`} aria-pressed={stat === s} onClick={() => setStat(s)}>{STAT_NAME[s]}</button>)}
           </div>
         </div>
         <LineChart bars={bars} points={trend} refLine={latestLine?.line} height={240}
+                   name={`${STAT_NAME[stat]} by game`} xTicks={games.map((g) => fmt.date(g.game_date))}
                    labels={games.map((g) => `${fmt.date(g.game_date)} ${g.is_home ? "vs" : "@"} ${g.opp_abbr}`)} />
         <div className="muted small">Bars: each game. Line: the weighted recent average the model starts from.
           {latestLine && <> Dashed: latest prop line ({latestLine.line}).</>}</div>

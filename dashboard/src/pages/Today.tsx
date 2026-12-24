@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { Skeleton, Status } from "../components";
-import { PUBLIC_DEMO, STAT_NAME, fmt, nameMatches, useData, useSessionState } from "../lib";
+import { Loading, Skeleton, Status } from "../components";
+import { PUBLIC_DEMO, STAT_NAME, fmt, nameMatches, shortReason, useData, useSessionState } from "../lib";
 import type { Decision, Today as T } from "../types";
 
 type Filter = "all" | "bets" | "leans" | "passes";
@@ -48,6 +48,7 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
             : <span className={`badge ${lean ? "lean" : ""}`}>{lean ? `Lean ${fmt.signedPct(d.edge, 0)}` : "Pass"}</span>}
           <span className="chev" aria-hidden>›</span>
         </div>
+        {d.decision !== "bet" && <div className="drow-why">{shortReason({ reason: d.reason })}</div>}
       </button>
       <div className="drow-detail" hidden={!open}>
         <div className="drow-reason">{d.decision === "bet" ? "Why: " : "Passed: "}{d.reason}</div>
@@ -108,7 +109,7 @@ export default function Today() {
     return [...m.entries()];
   }, [shown]);
 
-  if (error) return <div className="empty">Couldn't load today's run ({error}).</div>;
+  if (error) return <Loading error={error} />;
   if (!data) return <div><Skeleton h={34} w="40%" /><Skeleton h={18} w="70%" /><Skeleton h={64} /><Skeleton h={64} /><Skeleton h={64} /></div>;
   const run = data.run;
   const reasons = all.filter((d) => d.decision === "pass").reduce<Record<string, number>>((m, d) => {
@@ -144,19 +145,19 @@ export default function Today() {
         <div className="notice">
           <b>No paper bets yet.</b> Most props passed because: <i>{topReason[0].replace(/\.$/, "")}</i> ({topReason[1]} of {counts.passes}).
           {" "}Bets are placed in the runs 60 minutes before each tip-off, once the injury report is in.
-          {counts.leans > 0 && <> Meanwhile, <a className="link-quiet" onClick={() => setFilter("leans")}>{counts.leans} props show a lean</a>.</>}
+          {counts.leans > 0 && <> Meanwhile, <button className="link-quiet" onClick={() => setFilter("leans")}>{counts.leans} props show a lean</button>.</>}
         </div>
       )}
 
       <div className="toolbar">
         <div className="chips">
           {([["all", `All ${all.length}`], ["bets", `Bets ${counts.bets}`], ["leans", `Leans ${counts.leans}`], ["passes", `All passes ${counts.passes}`]] as [Filter, string][])
-            .map(([k, label]) => <button key={k} className={`chip ${filter === k ? "on" : ""}`} onClick={() => setFilter(k)}>{label}</button>)}
+            .map(([k, label]) => <button key={k} className={`chip ${filter === k ? "on" : ""}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label}</button>)}
         </div>
         <div className="chips">
-          {STATS.map((s) => <button key={s} className={`chip ${stat === s ? "on" : ""}`} onClick={() => setStat(s)}>{s === "all" ? "Any stat" : STAT_NAME[s]}</button>)}
+          {STATS.map((s) => <button key={s} className={`chip ${stat === s ? "on" : ""}`} aria-pressed={stat === s} onClick={() => setStat(s)}>{s === "all" ? "Any stat" : STAT_NAME[s]}</button>)}
         </div>
-        <input className="search" placeholder="Search player" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" type="search" aria-label="Search player" placeholder="Search player" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
       <div className="legend small muted">

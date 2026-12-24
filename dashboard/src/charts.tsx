@@ -1,7 +1,7 @@
 import { quadtree } from "d3-quadtree";
 import { scaleLinear } from "d3-scale";
-import { area, line } from "d3-shape";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { line } from "d3-shape";
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 export const M = { t: 12, r: 16, b: 40, l: 48 };
 
@@ -98,9 +98,9 @@ export function Scatter({ dots, xLabel, yLabel, height = 460, renderHover, onPic
 }
 
 // ------------------------------------------------------------------ line (+ optional bars)
-export function LineChart({ points, bars, height = 220, yLabel, refLine, labels }: {
+export function LineChart({ points, bars, height = 220, yLabel, refLine, labels, name, xTicks }: {
   points: { x: number; y: number }[]; bars?: { x: number; y: number }[]; height?: number; yLabel?: string;
-  refLine?: number; labels?: string[];
+  refLine?: number; labels?: string[]; name?: string; xTicks?: string[];
 }) {
   const { attach, w } = useWidth();
   const [hi, setHi] = useState<number | null>(null);
@@ -112,22 +112,34 @@ export function LineChart({ points, bars, height = 220, yLabel, refLine, labels 
   const y = scaleLinear().domain([Math.min(0, ...ys), Math.max(...ys) * 1.08 || 1]).range([ih, 0]).nice();
   const path = line<{ x: number; y: number }>().x((p) => x(p.x)).y((p) => y(p.y))(points) ?? "";
   const bw = bars?.length ? Math.max(2, Math.min(14, iw / bars.length - 2)) : 0;
-  const near = hi != null ? (bars?.length ? bars : points)[hi] : null;
+  const src = bars?.length ? bars : points;
+  const near = hi != null ? src[hi] : null;
+  const every = Math.max(1, Math.ceil((xTicks?.length ?? 0) / Math.max(2, Math.floor(iw / 62)))); // as many dates as fit
+  const pick = (e: React.PointerEvent<SVGSVGElement>) => {
+    const mx = x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left - M.l);
+    let best = 0;
+    src.forEach((p, i) => { if (Math.abs(p.x - mx) < Math.abs(src[best].x - mx)) best = i; });
+    setHi(best);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") setHi(null);
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    setHi(Math.max(0, Math.min(src.length - 1, hi == null ? (step > 0 ? 0 : src.length - 1) : hi + step)));
+  };
   return (
     <div ref={attach} className="chart-box" style={{ position: "relative" }}>
-      <svg className="chart" width={w} height={height}
-           onMouseMove={(e) => {
-             const r = e.currentTarget.getBoundingClientRect();
-             const src = bars?.length ? bars : points;
-             const mx = x.invert(e.clientX - r.left - M.l);
-             let best = 0;
-             src.forEach((p, i) => { if (Math.abs(p.x - mx) < Math.abs(src[best].x - mx)) best = i; });
-             setHi(best);
-           }} onMouseLeave={() => setHi(null)}>
+      <svg className="chart timechart" width={w} height={height} role="img" tabIndex={0}
+           aria-label={`${name ?? "Chart"}. Use the left and right arrow keys to read each point.`}
+           onKeyDown={onKey} onBlur={() => setHi(null)} onPointerDown={pick} onPointerMove={pick}
+           onPointerLeave={(e) => { if (e.pointerType === "mouse") setHi(null); }}>
         <g transform={`translate(${M.l},${M.t})`}>
           <g className="grid">{y.ticks(4).map((t) => <line key={t} x1={0} x2={iw} y1={y(t)} y2={y(t)} />)}</g>
           {y.ticks(4).map((t) => <text key={`l${t}`} x={-10} y={y(t)} dy="0.32em" textAnchor="end">{t}</text>)}
           {yLabel && <text className="axis-label" transform="translate(-36,0) rotate(-90)" textAnchor="end">{yLabel}</text>}
+          {xTicks?.map((t, i) => i % every === 0 && i < src.length && (
+            <text key={`x${i}`} x={x(src[i].x)} y={ih + 18} textAnchor="middle">{t}</text>))}
           {bars?.map((b, i) => (
             <rect key={i} x={x(b.x) - bw / 2} y={y(Math.max(0, b.y))} width={bw} rx={2}
                   height={Math.abs(y(b.y) - y(0))} fill="var(--c1)" opacity={hi === i ? 0.9 : 0.45} />
@@ -138,7 +150,7 @@ export function LineChart({ points, bars, height = 220, yLabel, refLine, labels 
         </g>
       </svg>
       {near && hi != null && (
-        <div className="hovercard" style={{ left: Math.min(x(near.x) + M.l + 12, w - 180), top: 8, width: 170 }}>
+        <div className="hovercard" role="status" style={{ left: Math.max(0, Math.min(x(near.x) + M.l + 12, w - 180)), top: 8, width: 170 }}>
           <div className="body small">{(bars?.length ? hoverText(bars[hi], points, labels?.[hi]) : `${near.y.toFixed(1)}`)}</div>
         </div>
       )}
@@ -158,7 +170,8 @@ export function CIRows({ rows, height = 28, label = "Δ log loss vs baseline (lo
   const { attach, w } = useWidth();
   const narrow = w < 480;
   const vw = 60; // room for the value labels, so long intervals never run under them
-  const lw = narrow ? 104 : 150, iw = w - lw - M.r - 10 - vw;
+  // wide enough for the longest name, so none is cut off on the left
+  const lw = Math.max(narrow ? 104 : 150, 18 + 6 * Math.max(0, ...rows.map((r) => r.label.length))), iw = w - lw - M.r - 10 - vw;
   const ext = Math.max(...rows.flatMap((r) => [Math.abs(r.lo), Math.abs(r.hi)]), 0.01);
   const x = scaleLinear().domain([-ext, ext]).range([0, iw]).nice();
   const H = rows.length * height + 48; // room for tick labels and the axis title
@@ -196,31 +209,7 @@ export function PitHistogram({ bins, height = 150 }: { bins: number[]; height?: 
           {bins.map((b, i) => <rect key={i} x={i * bw + 1} width={bw - 2} y={y(b)} height={ih - y(b)} rx={2} fill="var(--c1)" opacity={0.75} />)}
           <line x1={0} x2={iw} y1={y(0.1)} y2={y(0.1)} stroke="var(--ink-2)" strokeDasharray="3 4" />
           <text x={0} y={ih + 16}>0</text><text x={iw} y={ih + 16} textAnchor="end">1</text>
-          <text x={iw / 2} y={ih + 16} textAnchor="middle">PIT (flat = calibrated)</text>
-        </g>
-      </svg>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ bankroll area
-export function Equity({ points, height = 220 }: { points: { x: number; y: number }[]; height?: number }) {
-  const { attach, w } = useWidth();
-  const iw = w - M.l - M.r, ih = height - M.t - M.b;
-  if (points.length < 2) return <div ref={attach} className="empty chart-box">The bankroll curve appears once paper bets settle.</div>;
-  const x = scaleLinear().domain([0, points.length - 1]).range([0, iw]);
-  const lo = Math.min(...points.map((p) => p.y)), hi = Math.max(...points.map((p) => p.y));
-  const y = scaleLinear().domain([lo - (hi - lo) * 0.1 - 1, hi + (hi - lo) * 0.1 + 1]).range([ih, 0]).nice();
-  const a = area<{ x: number; y: number }>().x((_, i) => x(i)).y0(ih).y1((p) => y(p.y))(points) ?? "";
-  const l = line<{ x: number; y: number }>().x((_, i) => x(i)).y((p) => y(p.y))(points) ?? "";
-  return (
-    <div ref={attach} className="chart-box">
-      <svg className="chart" width={w} height={height}>
-        <g transform={`translate(${M.l},${M.t})`}>
-          <g className="grid">{y.ticks(4).map((t) => <line key={t} x1={0} x2={iw} y1={y(t)} y2={y(t)} />)}</g>
-          {y.ticks(4).map((t) => <text key={`l${t}`} x={-10} y={y(t)} dy="0.32em" textAnchor="end">{t}</text>)}
-          <path d={a} fill="var(--c1)" opacity={0.12} />
-          <path d={l} fill="none" stroke="var(--c1)" strokeWidth={2} />
+          <text x={iw / 2} y={ih + 16} textAnchor="middle">place in the predicted range (flat is best)</text>
         </g>
       </svg>
     </div>
