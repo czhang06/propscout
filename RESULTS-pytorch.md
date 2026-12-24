@@ -90,7 +90,8 @@ Across all players, both NLL and CRPS improve on all 7 stats, each CI excluding 
 - **Why averaging helps when the MLP alone doesn't:** the two models make different mistakes. Mixing the
   distributions widens them where the models disagree, which is the main thing log loss rewards.
 
-**Not shipped.** In production, the weekly promotion check is the only route to becoming the
+**Not shipped.** Costs, the gate's result and a check on settled props are in
+[docs/decisions/ensemble.md](docs/decisions/ensemble.md). In production, the weekly promotion check is the only route to becoming the
 champion. Making the average a challenger there would add PyTorch to the Docker image and
 roughly double training time on the VM, which is a production change for a separate decision.
 
