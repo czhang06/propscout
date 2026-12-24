@@ -4,7 +4,7 @@ PropScout predicts the full distribution of an NBA player's box-score stats for 
 
 **Paper bets only.** No real money is wagered, and nothing in this repo can place a real bet. Paper bets at the logged market odds measure the same thing a real bettor cares about (return and beating the closing line), without the risk.
 
-**Status (2026-11-26):** the model side is built and evaluated on past games. The betting side has no settled results yet; the first live pick runs are on 2026-11-27. So this write-up can say how well the model predicts stats, but **not yet whether it beats the market**. That section is left open on purpose, and gets filled in once a few hundred bets have settled.
+**Status (2026-12-23):** the model side is built and evaluated on past games. Paper bets have been settling since 2026-11-27, but **there is no evidence so far that the bets beat the market**, and too few of them to settle the question. See [Betting results](#betting-results).
 
 ## What it does
 
@@ -120,12 +120,31 @@ A smaller under lean of about 4 points of probability remains on points and PRA.
 
 ## Betting results
 
-**Not yet available.** The first live pick runs are on 2026-11-27. Until a few hundred bets have settled, any return figure is noise, and this section will report:
+**No edge has been shown, and there aren't enough bets yet to say.** As of 2026-12-23, over 23 game dates (paper bets, dry runs excluded; brackets are 95% CIs resampling whole game dates):
 
-- return on stake with a bootstrap CI,
-- closing line value (did the line move toward the bet after it was placed?),
-- calibration of model P against results on the actual lines bet,
-- whether the remaining under lean holds up against settled lines.
+| | Mean | 95% CI | Bets |
+|---|---|---|---|
+| Hit rate | 47.2% | [36.9%, 57.3%] | 108 |
+| Return, stake-weighted, at the recorded price | -5.5% | [-25.7%, +14.6%] | 108 |
+| Return, flat stake, at the price on offer | -5.9% | [-28.1%, +14.6%] | 94 |
+| **CLV vs the price on offer** | **+0.05%** | [-0.40%, +0.51%] | 85 |
+| CLV vs the recorded price | +1.5% | [+0.3%, +2.6%] | 95 |
+
+`propscout agent record` prints this and the verdict.
+
+**Closing-line value (CLV)** is the no-vig probability of the bet's side at the last price before tip (30 minutes old at most) minus the no-vig probability when the bet was placed. Positive means the market moved toward the bet. If the line itself moved, the closing price is converted to the bet's line with a negative binomial, so those bets still count.
+
+**Why two CLV figures.** The agent has been pricing bets from an older snapshot (4.8 to 21.2 hours old, median 8.8), not from the one it takes at pick time. Measured from that old price, CLV looks positive, but nobody could have bet it any more. Measured from the price really on offer, it is about zero. The headline figure is the one from the price on offer.
+
+### The bar for claiming an edge
+
+`propscout agent record` returns `edge_supported` only if **all** of these hold (`EDGE_BAR` in `config.py`):
+
+- at least **400** settled bets with a measured CLV,
+- average CLV above 0,
+- the 95% CI on return entirely above 0, both at recorded prices (stake-weighted) and at the price on offer (flat stake).
+
+Otherwise it says `not_enough_bets` or `no_edge_shown`, with the reasons. The bar was set on 2026-12-23, **after** the first 108 bets had settled and been looked at, and before any later result. At 400 bets the return CI should be about ±10 points wide, so the bar can only confirm a large edge; a small real one would need thousands of bets.
 
 ## Limitations
 
@@ -146,6 +165,8 @@ propscout ablate              # feature-group ablations
 propscout agent run --dry-run # one agent run without touching the bankroll
 propscout agent status        # bankroll, results and current champions
 propscout export-performance  # rebuild only the Performance page data
+propscout agent record        # betting record with CIs, and the verdict against the bar
+propscout agent clv-recompute # re-measure CLV on settled bets (add --apply to save)
 propscout dashboard           # local dashboard at http://127.0.0.1:5180
 pytest                        # fast tests; pytest -m slow for leakage tests
 ```

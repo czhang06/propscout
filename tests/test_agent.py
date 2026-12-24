@@ -239,6 +239,13 @@ def test_agent_graph_places_explained_paper_bet(slate):
     assert open(out["report_path"], encoding="utf-8").read().count("Jalen Brunson") >= 2
 
 
+def test_second_run_on_the_same_slate_places_no_duplicate_bets(slate):
+    ctx = nodes.AgentContext(con=slate, fetch=False, explain_client=FakeLLM("unused"))
+    first, second = (graph.run_agent(ctx, slate_date=date(2026, 11, 27), run_type="manual", now_utc=NOW) for _ in range(2))
+    assert first["run_id"] != second["run_id"] and len(first["bet_ids"]) == 1 and second["bet_ids"] == []
+    assert slate.execute("SELECT count(*) FROM paper_bets").fetchone()[0] == 1
+
+
 def test_failed_run_resumes_without_duplicate_bets(slate, monkeypatch):
     calls = {"n": 0}
     real = nodes.explain_bets

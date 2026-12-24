@@ -141,6 +141,15 @@ CREATE TABLE IF NOT EXISTS paper_bets (
     status VARCHAR, actual DOUBLE, pnl DOUBLE, settled_at TIMESTAMP,
     close_line DOUBLE, close_odds_american INTEGER, close_market_p DOUBLE, clv_p DOUBLE, line_move DOUBLE
 );
+-- How each settled bet compares with the price on offer and the closing price (agent/clv.py).
+-- orig_* = what paper_bets held before the first recompute.
+CREATE TABLE IF NOT EXISTS bet_clv (
+    bet_id VARCHAR PRIMARY KEY, orig_close_line DOUBLE, orig_clv_p DOUBLE,
+    offer_line DOUBLE, offer_odds_american INTEGER, offer_market_p DOUBLE, offer_seen_at TIMESTAMP,
+    close_line DOUBLE, close_odds_american INTEGER, close_market_p DOUBLE, close_seen_at TIMESTAMP,
+    clv_p DOUBLE, clv_recorded_p DOUBLE, ev_close_offer DOUBLE, ev_close_recorded DOUBLE,
+    line_move DOUBLE, missing VARCHAR
+);
 CREATE TABLE IF NOT EXISTS bankroll_ledger (
     ts TIMESTAMP, event VARCHAR, bet_id VARCHAR, amount DOUBLE, balance DOUBLE, note VARCHAR
 );
