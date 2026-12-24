@@ -28,7 +28,7 @@ export default function Bets() {
         <Tile label="Settled" value={s.bets ?? 0} sub={s.won != null ? `${s.won} won · ${s.lost} lost` : "none yet"} />
         <Tile label="Profit" value={s.pnl != null ? `${fmt.signed(s.pnl)} u` : "-"} sub={s.roi != null ? `ROI ${fmt.signedPct(s.roi)}` : undefined} />
         <Tile label="Avg CLV" value={s.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"} sub="no-vig prob. at close minus at bet" />
-        <Tile label="Beat the close" value={s.beat_close_rate != null ? fmt.pct(s.beat_close_rate, 0) : "-"} sub="share of bets whose line moved our way" />
+        <Tile label="Beat the close" value={s.beat_close_rate != null ? fmt.pct(s.beat_close_rate, 0) : "-"} sub="share of bets with positive CLV" />
       </div>
       {!dry && (
         <div className="card section">
