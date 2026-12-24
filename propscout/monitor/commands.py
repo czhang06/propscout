@@ -87,7 +87,9 @@ def main(args) -> None:
     elif args.action == "check-run":
         d = live.check_run(db.connect(retry_seconds=300), args.run_id)
         print(d.drop(columns="week_start").round(3).to_string(index=False))
-        print("over the limit:", ", ".join(d.loc[d["psi"] > rules.THRESHOLDS.psi_max, "feature"]) or "none")
+        # one slate is a small sample, so the minimum-n rule is waived here
+        a = rules.evaluate(pd.DataFrame(), d.assign(source="run", n=rules.THRESHOLDS.min_n))
+        print("over the limit:", ", ".join(a["feature"]) or "none")
     elif args.action == "status":
         path = config.DATA_DIR / store.STATUS_FILE
         if not path.exists():

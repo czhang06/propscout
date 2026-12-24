@@ -110,6 +110,35 @@ Every decision, including each prop that was *not* bet, is saved with a plain-la
 - **Retrospective.** After 50+ settled bets, Claude looks at results by segment (stat, side, edge size, rest) and proposes hypotheses. They are stored as `proposed` and change nothing until tested with the harness.
 - **Changelog.** Every champion change, recalibration and hypothesis is logged with its evidence.
 
+## Monitoring
+
+Once a week, after Monday's settlement and retraining, `propscout/monitor` scores the finished week of production predictions and writes the results to DuckDB (`monitor_metrics`, `monitor_drift`, `monitor_alerts`).
+
+- **Scores, per stat and model version:** NLL, mean absolute error, 80% interval coverage, and calibration error and log loss of P(over) on the real lines. The agent saves its inputs and the model version, so the full distribution is rebuilt from the registry; a version never scores a game it could have trained on.
+- **Input drift:** the population stability index (PSI) of each model's top features against its training window. PSI measures the size of a shift. With about 600 player-games a week, a KS test would flag shifts too small to matter, and it doesn't handle flags or missing values.
+- **Alerts** (thresholds in `monitor/rules.py`): coverage outside 70-90%, NLL more than 0.10 above the mean of the last four weeks, calibration error above 0.10, PSI above 0.2 (1.0 for teammate-absence inputs, which a whole team shares). Weeks under 300 rows are stored but not judged. Alerts go to the log and `data/monitor_status.json`.
+
+**Backfill.** The production config, refit monthly on earlier data only, over 144 weeks since October 2022, 107 of them large enough to judge:
+
+| Question | Result |
+|---|---|
+| Weeks alerting in past seasons, with no documented problem behind them | 11 of 99 |
+| The missing-injury-report bug below, on the inputs saved from the real run | caught (PSI above 4.9; limit 1.0) |
+| The same bug simulated in each week alone | caught in 107 of 107, by drift |
+| Every projection 10% too low, simulated in each week alone | 103 of 107 weeks alert, mostly on calibration (101) |
+
+The NLL and coverage rules are weak on their own: they caught the 10% error in 17 and 3 of 107 weeks. Three of the 11 unexplained weeks are the first full week of the playoffs and two the last week of the regular season.
+
+The first live run also found a real gap: starting lineups have not been loaded since 2026-11-25, so `started_last` is empty in almost every current prediction.
+
+```bash
+propscout monitor run             # score finished weeks now
+propscout monitor status          # latest result; exits 1 on an alert
+propscout monitor load-backfill   # load the history shipped with the code
+propscout monitor report          # the numbers above
+propscout monitor backfill        # recompute it (trains 156 models; 34 minutes on the PC)
+```
+
 ## A bug worth describing: the under bias
 
 The first day-ahead dry run leaned **under on 85% of points and PRA props**. The cause was not the model. In a day-ahead run no injury report is in force yet, so "rotation minutes of teammates out" read **zero for every player**. The model had learned, correctly, that teammates being out means more scoring, so a zero pulled every projection down about 5%. With the real report in place, the model's average points prediction on recent games was 13.73 against 13.72 actual.

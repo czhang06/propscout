@@ -102,12 +102,16 @@ def write_csv(res: dict) -> None:
     CSV_DIR.mkdir(exist_ok=True)
     for scenario, frames in res.items():
         for name, df in frames.items():
+            if (scenario, name) == ("low10", "drift"):
+                continue  # its inputs are the clean ones
             df = df.assign(week_start=pd.to_datetime(df["week_start"]).dt.date)
             df.to_csv(CSV_DIR / f"{scenario}_{name}.csv", index=False, float_format="%.6g", lineterminator="\n")
 
 
 def read_csv(scenario: str = "clean") -> tuple[pd.DataFrame, pd.DataFrame]:
-    return tuple(pd.read_csv(CSV_DIR / f"{scenario}_{n}.csv", parse_dates=["week_start"]) for n in ("metrics", "drift"))
+    drift_of = "clean" if scenario == "low10" else scenario
+    return tuple(pd.read_csv(CSV_DIR / f, parse_dates=["week_start"])
+                 for f in (f"{scenario}_metrics.csv", f"{drift_of}_drift.csv"))
 
 
 def season(dates) -> pd.Series:
@@ -124,7 +128,8 @@ def detection(scenario: str, t: rules.Thresholds = rules.THRESHOLDS, first_seaso
     weeks = sorted(judged.loc[season(judged["week_start"]) >= first_season, "week_start"].unique())
     hits = []
     for w in weeks:
-        a = rules.evaluate(pd.concat([clean[clean["week_start"] < w], bad[bad["week_start"] == w]]),
+        before = clean[(clean["week_start"] < w) & (clean["week_start"] >= w - pd.Timedelta(weeks=t.nll_lookback_weeks))]
+        a = rules.evaluate(pd.concat([before, bad[bad["week_start"] == w]]),
                            dr[dr["week_start"] == w], t)
         fired = set(a.loc[a["week_start"] == w, "rule"])
         hits.append({r: r in fired for r in RULES} | {"any": bool(fired)})

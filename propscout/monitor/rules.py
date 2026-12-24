@@ -9,8 +9,8 @@ import pandas as pd
 
 @dataclass(frozen=True)
 class Thresholds:
-    # Metric rules need this many player-games (or props) in the week. The All-Star week and the
-    # late playoffs fall below it, and are stored but never judged.
+    # Every rule needs this many player-games (or props) in the week. Short weeks and the later
+    # playoff rounds fall below it: they are stored but never judged.
     min_n: int = 300
     coverage_lo: float = 0.70
     coverage_hi: float = 0.90
@@ -21,7 +21,13 @@ class Thresholds:
     nll_lookback_weeks: int = 8  # so October is never compared with last spring's playoffs
     ece_max: float = 0.10
     psi_max: float = 0.20        # the usual "significant shift" level
-    psi_min_n: int = 150         # with 10 bins, noise alone gives about 9/n, so 0.06 here
+    # Absent-teammate inputs are shared by a whole team, so a week holds about 30 independent
+    # values, not 600, and 0.2 is passed by chance most months. In 2022-23 and 2023-24 95% of weeks
+    # were under 0.45; with the injury report missing, no week is under 4.6.
+    psi_max_team: float = 1.0
+    team_features: tuple[str, ...] = ("tm_out_min", "tm_out_usg", "exp_min_boost")
+    # Set by the NBA schedule (All-Star break, NBA Cup, playoffs): stored, never judged.
+    psi_ignore: tuple[str, ...] = ("days_since_last",)
 
 
 THRESHOLDS = Thresholds()
@@ -71,8 +77,10 @@ def evaluate(metrics: pd.DataFrame, drift: pd.DataFrame, t: Thresholds = THRESHO
                             f"{stat}: NLL {r.value:.3f} vs {base:.3f} over the weeks before")
     if len(drift):
         d = drift.assign(week_start=pd.to_datetime(drift["week_start"]), value=drift["psi"])
-        for r in d[(d["n"] >= t.psi_min_n) & (d["psi"] > t.psi_max)].itertuples():
-            add(r, "drift", t.psi_max, f"input {r.feature}: PSI {r.psi:.2f} vs the training window",
+        d["limit"] = np.where(d["feature"].isin(t.team_features), t.psi_max_team, t.psi_max)
+        d = d[(d["n"] >= t.min_n) & (d["psi"] > d["limit"]) & ~d["feature"].isin(t.psi_ignore)]
+        for r in d.itertuples():
+            add(r, "drift", r.limit, f"input {r.feature}: PSI {r.psi:.2f} vs the training window",
                 feature=r.feature, stat="all")
     df = pd.DataFrame(out, columns=ALERT_COLS)
     df["week_start"] = pd.to_datetime(df["week_start"])  # stays a date column with no alerts

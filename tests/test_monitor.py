@@ -127,10 +127,14 @@ def test_small_weeks_are_never_judged():
 
 
 def test_drift_boundary():
-    row = {"week_start": W, "source": "live", "feature": "pts_ewm4", "n": T.psi_min_n}
+    row = {"week_start": W, "source": "live", "feature": "pts_ewm4", "n": T.min_n}
     assert _rules([], [{**row, "psi": T.psi_max}]) == []
     assert _rules([], [{**row, "psi": T.psi_max + 1e-6}]) == ["drift"]
-    assert _rules([], [{**row, "psi": 5.0, "n": T.psi_min_n - 1}]) == []
+    assert _rules([], [{**row, "psi": 5.0, "n": T.min_n - 1}]) == []
+    team = {**row, "feature": "tm_out_min"}
+    assert _rules([], [{**team, "psi": T.psi_max_team}]) == []
+    assert _rules([], [{**team, "psi": T.psi_max_team + 1e-6}]) == ["drift"]
+    assert _rules([], [{**row, "feature": "days_since_last", "psi": 5.0}]) == []
 
 
 # ------------------------------------------------------------ storage
