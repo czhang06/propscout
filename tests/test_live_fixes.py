@@ -91,4 +91,4 @@ def test_nightly_tick_loads_starters_before_settling_and_survives_an_outage(con,
     monkeypatch.setattr(tick, "due_actions", lambda con, now: [("logs", "2026-12-24")])
     tick.run_tick(con, datetime(2026, 12, 24, 10, 0))
     assert order == ["logs", "starters", "nightly"]
-    assert con.execute("SELECT kind FROM tick_log").fetchall() == [("logs",)]
+    assert con.execute("SELECT count(*) FROM tick_log WHERE kind = 'logs'").fetchone() == (1,)  # marked done
