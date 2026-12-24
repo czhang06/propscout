@@ -296,6 +296,32 @@ def cmd_agent(args) -> None:
         from .agent import scorer
         res = scorer.settle(con)
         print(f"settled {len(res)} bets" + (f": {res['status'].value_counts().to_dict()}" if len(res) else ""))
+    elif args.action == "record":
+        import json
+        from .agent import record
+        rec = record.record(con)
+        v = record.verdict(rec)
+        print(json.dumps(record.as_json(rec, v), indent=2) if args.json else record.format_record(rec, v))
+    elif args.action == "clv-recompute":
+        from .agent import clv
+        ch = clv.recompute(con, apply=args.apply)
+        print(f"{len(ch)} settled bets, {int(ch['changed'].sum())} with a different closing line or CLV")
+        real = ch[~ch["dry_run"].astype(bool)]
+        for name, col in (("old", "clv_p_old"), ("new", "clv_p")):
+            x = real[col].astype(float)
+            print(f"  {name} avg CLV (bankroll bets): {x.mean():+.2%} on {x.notna().sum()} of {len(x)}")
+        print("saved; old values kept in bet_clv" if args.apply else "nothing written; add --apply to save")
+    elif args.action == "clv-check":
+        from .agent import clv, record
+        print("dispersion fit on past box scores:", {k: round(v, 3) for k, v in clv.fit_dispersion(con).items()})
+        print("in use (config.LINE_DISPERSION):  ", config.LINE_DISPERSION)
+        print("\nmean absolute error predicting DraftKings' no-vig price from FanDuel's at a different line:")
+        print(clv.check_conversion(con).round(4).to_string(index=False))
+        print("\naverage CLV if the dispersion were different:")
+        for k in (0.5, 1, 2, 4):
+            r = record.record(con, {s: d * k for s, d in config.LINE_DISPERSION.items()})
+            print(f"  x{k:<4} vs offer {r['clv'].mean:+.2%} [{r['clv'].lo:+.2%}, {r['clv'].hi:+.2%}]   "
+                  f"vs recorded {r['clv_recorded'].mean:+.2%} [{r['clv_recorded'].lo:+.2%}, {r['clv_recorded'].hi:+.2%}]")
     elif args.action == "nightly":
         from .learn import loop
         print(loop.nightly(con, force_weekly=args.force_weekly))
@@ -311,6 +337,11 @@ def cmd_agent(args) -> None:
                           "ORDER BY stat").df().to_string(index=False))
         print(con.execute("SELECT status, dry_run, count(*) n FROM paper_bets GROUP BY ALL ORDER BY ALL").df()
               .to_string(index=False))
+
+
+def cmd_monitor(args) -> None:
+    from .monitor import commands
+    commands.main(args)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -372,11 +403,28 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--no-fetch", action="store_true", help="use stored schedule/lines/injuries only")
     run.add_argument("--resume", help="resume a failed run by run_id")
     ags.add_parser("score", help="settle finished paper bets").set_defaults()
+    rc = ags.add_parser("record", help="betting record with CIs, and the verdict against the pre-set bar")
+    rc.add_argument("--json", action="store_true")
+    cr = ags.add_parser("clv-recompute", help="re-measure CLV on settled bets (shows changes; --apply saves)")
+    cr.add_argument("--apply", action="store_true")
+    ags.add_parser("clv-check", help="how well prices at different lines are compared, and does it matter")
     nt = ags.add_parser("nightly", help="settle, then the weekly learning loop if due")
     nt.add_argument("--force-weekly", action="store_true")
     ags.add_parser("train", help="train champion models for the lined stats (first-time setup)")
     ags.add_parser("status", help="bankroll, open bets, results, champions")
     ag.set_defaults(fn=cmd_agent)
+    mo = sub.add_parser("monitor", help="weekly model scores, input drift and alerts")
+    mos = mo.add_subparsers(dest="action", required=True)
+    mr = mos.add_parser("run", help="score finished weeks of production predictions now")
+    mr.add_argument("--since", help="YYYY-MM-DD: rescore every week from this one on")
+    mos.add_parser("status", help="latest week; exits 1 on alerts, errors or a stale check")
+    mb = mos.add_parser("backfill", help="walk-forward history over past seasons (trains models, slow)")
+    mb.add_argument("--refit-months", type=int, default=1)
+    mos.add_parser("load-backfill", help="load the backfill results shipped with the code")
+    mos.add_parser("report", help="alerts per season in the stored backfill, and the live weeks")
+    mc = mos.add_parser("check-run", help="input drift for one agent run")
+    mc.add_argument("run_id")
+    mo.set_defaults(fn=cmd_monitor)
     dsh = sub.add_parser("dashboard", help="open the dashboard in its own window (local server)")
     dsh.add_argument("--no-open", action="store_true")
     dsh.add_argument("--port", type=int, default=5180)
@@ -384,6 +432,8 @@ def main(argv: list[str] | None = None) -> None:
     dsh.set_defaults(fn=lambda a: __import__("propscout.serve", fromlist=["main"]).main(a.port, not a.no_open, a.host))
     sub.add_parser("export", help="refresh the dashboard's JSON snapshots").set_defaults(
         fn=lambda a: print(__import__("propscout.export", fromlist=["export_all"]).export_all(db.connect(retry_seconds=120))))
+    sub.add_parser("export-performance", help="refresh only the Performance page's JSON").set_defaults(
+        fn=lambda a: __import__("propscout.performance", fromlist=["export"]).export(db.connect(retry_seconds=120)))
     pd_ = sub.add_parser("publish-demo", help="copy the export without sportsbook odds, for the public demo")
     pd_.add_argument("--out", required=True, help="folder to write the public JSON into")
     pd_.set_defaults(fn=lambda a: print("published", __import__("propscout.public_demo", fromlist=["publish"])

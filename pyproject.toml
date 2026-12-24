@@ -40,6 +40,9 @@ propscout = "propscout.cli:main"
 [tool.setuptools.packages.find]
 include = ["propscout*"]
 
+[tool.setuptools.package-data]
+propscout = ["monitor/backfill_results/*.csv"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: needs the local database; several minutes (run with -m slow)"]

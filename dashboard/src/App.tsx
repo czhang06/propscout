@@ -1,14 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { PUBLIC_DEMO, fmt, prefetchAll, routeQuery, useData, useRoute } from "./lib";
 import Bets from "./pages/Bets";
 import Models from "./pages/Models";
 import Overview from "./pages/Overview";
+import Performance from "./pages/Performance";
 import Player from "./pages/Player";
 import Players from "./pages/Players";
 import Today from "./pages/Today";
 import type { Meta } from "./types";
 
-const TABS: [string, string][] = [["today", "Today"], ["overview", "Overview"], ["players", "Players"], ["bets", "Bets"], ["models", "Models"]];
+const TABS: [string, string][] = [["today", "Today"], ["overview", "Overview"], ["players", "Players"], ["bets", "Bets"], ["performance", "Performance"], ["models", "Models"]];
 
 export default function App() {
   const [page, arg] = useRoute();
@@ -17,9 +18,15 @@ export default function App() {
   // A player page opened from a prop belongs to Today (or Overview); opened from the role map, to Players.
   const from = routeQuery().get("from");
   const active = page === "player" ? (from === "today" || from === "overview" ? from : "players") : page;
+  // On phones the tab bar scrolls sideways: keep the current tab in view.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const n = nav.current, tab = n?.querySelector<HTMLElement>(".tab.active");
+    if (n && tab) n.scrollLeft = tab.offsetLeft - (n.clientWidth - tab.offsetWidth) / 2;
+  }, [active]);
   return (
     <div className="shell">
-      <nav className="nav">
+      <nav className="nav" ref={nav}>
         <a href="#/today" className="brand"><span className="brand-dot" />PropScout</a>
         {TABS.map(([k, label]) => <a key={k} href={`#/${k}`} className={`tab ${active === k ? "active" : ""}`}>{label}</a>)}
         <span className="spacer" />
@@ -42,7 +49,7 @@ export default function App() {
       )}
       <main>
         {page === "overview" ? <Overview /> : page === "players" ? <Players /> : page === "player" ? <Player key={arg} id={arg} />
-          : page === "bets" ? <Bets /> : page === "models" ? <Models /> : <Today />}
+          : page === "bets" ? <Bets /> : page === "performance" ? <Performance /> : page === "models" ? <Models /> : <Today />}
       </main>
     </div>
   );

@@ -3,9 +3,9 @@ import { scaleLinear } from "d3-scale";
 import { area, line } from "d3-shape";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
-const M = { t: 12, r: 16, b: 40, l: 48 };
+export const M = { t: 12, r: 16, b: 40, l: 48 };
 
-function useWidth(initial = 800) {
+export function useWidth(initial = 800) {
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(initial);
   const obs = useRef<ResizeObserver | null>(null);

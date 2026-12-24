@@ -1,4 +1,5 @@
-/* PropScout - dark, minimal. Palette from the dataviz reference (dark mode, validated). */
+/* PropScout - minimal; dark by default, light when the system asks for it. Palettes from the dataviz
+   reference, each validated against its own surface. */
 :root {
   --page: #0d0d0d;
   --surface: #1a1a19;
@@ -13,9 +14,25 @@
   --good: #0ca30c;
   --warning: #fab219;
   --critical: #d03b3b;
+  --edge: #3a3a37;      /* stronger border */
+  --on-c1: #0d0d0d;     /* text on a --c1 fill */
+  --fact: #a8a69e;      /* 5.9:1 on --surface-2; muted grey was 4.43:1 */
+  --shadow: rgba(0,0,0,.45);
+  --o1: #184f95; --o2: #2a78d6; --o3: #6da7ec; --o4: #b7d3f6; /* ordinal: brighter = more */
   --radius: 10px;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
   color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --page: #f7f7f5; --surface: #ffffff; --surface-2: #f0f0ed; --line: #e2e1dc;
+    --ink: #191919; --ink-2: #4a4944; --muted: #696760;
+    --c1: #2370cd; --c2: #f47230; --c3: #00b894;
+    --good: #0a8f1d; --warning: #b87a00; --critical: #c92f30;
+    --edge: #c6c5be; --on-c1: #ffffff; --fact: #5f5d57; --shadow: rgba(0,0,0,.16);
+    --o1: #84b9f3; --o2: #338ced; --o3: #1b64be; --o4: #0e3d7e; /* ordinal: darker = more */
+    color-scheme: light;
+  }
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-height: 100%; background: var(--page); }
@@ -107,7 +124,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 .hovercard {
   position: absolute; pointer-events: none; z-index: 20; width: 232px;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0,0,0,.45); overflow: hidden;
+  box-shadow: 0 12px 32px var(--shadow); overflow: hidden;
   transform-origin: var(--origin, left top); animation: pop .12s ease-out;
 }
 @keyframes pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: scale(1); } }
@@ -136,7 +153,7 @@ input.search:focus { border-color: var(--ink-2); }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .chip, .card, .badge, .drow-main { transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease; }
 .chip:active, .drow-main:active { transform: scale(.985); }
-button.card:hover { border-color: #3a3a37; }
+button.card:hover { border-color: var(--edge); }
 .skeleton {
   border-radius: 8px; margin-bottom: 12px;
   background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%);
@@ -178,8 +195,8 @@ button.card:hover { border-color: #3a3a37; }
 .side { text-transform: capitalize; color: var(--ink); }
 .drow-verdict { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
 .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.badge.lean { color: var(--ink-2); border-color: #3a3a37; }
-.badge.bet { color: var(--page); background: var(--c1); border-color: var(--c1); font-weight: 600; }
+.badge.lean { color: var(--ink-2); border-color: var(--edge); }
+.badge.bet { color: var(--on-c1); background: var(--c1); border-color: var(--c1); font-weight: 600; }
 .chev { color: var(--muted); transition: transform .15s ease; font-size: 18px; line-height: 1; }
 .drow.open .chev { transform: rotate(90deg); }
 .drow-detail { padding: 2px 16px 16px; animation: fadeIn .15s ease-out; }
@@ -219,7 +236,7 @@ button.card:hover { border-color: #3a3a37; }
   transition: background-color .18s cubic-bezier(.22,1,.36,1), color .18s ease, transform .1s ease;
 }
 .seg button:hover { color: var(--ink-2); }
-.seg button.on { background: var(--surface-2); color: var(--ink); box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 1px 2px rgba(0,0,0,.4); }
+.seg button.on { background: var(--surface-2); color: var(--ink); box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 1px 2px var(--shadow); }
 .seg button:active { transform: scale(.97); }
 .seg .count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .seg.small button { padding: 4px 10px; font-size: 12px; }
@@ -228,7 +245,7 @@ button.card:hover { border-color: #3a3a37; }
 .suggest {
   position: absolute; right: 0; top: calc(100% + 6px); width: 300px; z-index: 30;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 4px;
-  box-shadow: 0 12px 32px rgba(0,0,0,.45); animation: pop .12s ease-out; transform-origin: right top;
+  box-shadow: 0 12px 32px var(--shadow); animation: pop .12s ease-out; transform-origin: right top;
 }
 .suggest button {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px; width: 100%;
@@ -358,7 +375,7 @@ button.card:hover { border-color: #3a3a37; }
   .disagree-list { display: block; }
   .disagree-table { display: none; }
 }
-.facts div span { color: #a8a69e; } /* 5.9:1 on --surface-2; muted grey was 4.43:1 */
+.facts div span { color: var(--fact); }
 
 /* ---------- UX-principles pass ---------- */
 /* Serial position + cognitive load: the four numbers that matter, first */
@@ -369,8 +386,8 @@ button.card:hover { border-color: #3a3a37; }
 .summary .hot b { color: var(--c1); }                       /* Von Restorff: bets stand out only when there are some */
 @media (max-width: 560px) { .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Similarity: the same badge language in game headers as in rows */
-.game-head .count { display: inline-block; font-size: 11px; padding: 1px 8px; margin-right: 8px; border: 1px solid #3a3a37; border-radius: 999px; color: var(--ink-2); }
-.game-head .count.bet { color: var(--page); background: var(--c1); border-color: var(--c1); }
+.game-head .count { display: inline-block; font-size: 11px; padding: 1px 8px; margin-right: 8px; border: 1px solid var(--edge); border-radius: 999px; color: var(--ink-2); }
+.game-head .count.bet { color: var(--on-c1); background: var(--c1); border-color: var(--c1); }
 /* Progressive disclosure */
 .more { display: block; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink-2); cursor: pointer; font-size: 13px; }
 .more:hover { background: var(--surface-2); color: var(--ink); }
@@ -386,11 +403,21 @@ button.card:hover { border-color: #3a3a37; }
 /* Public demo build */
 .jersey { align-items: center; background: var(--surface-2); }
 .demo-note { max-width: 1180px; margin: 10px auto 0; padding: 8px 14px; border-radius: 10px; font-size: 13px;
-  color: var(--muted); background: var(--surface); border: 1px solid var(--border, rgba(255,255,255,0.08)); }
+  color: var(--muted); background: var(--surface); border: 1px solid var(--line); }
 .demo-note a { color: inherit; text-decoration: underline; }
 .gh-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; padding: 6px 12px; border-radius: 999px;
-  font-size: 13px; font-weight: 600; color: var(--text, #fff); text-decoration: none;
-  border: 1px solid var(--border, rgba(255,255,255,0.14)); transition: background 0.15s ease; }
+  font-size: 13px; font-weight: 600; color: var(--ink); text-decoration: none;
+  border: 1px solid var(--line); transition: background 0.15s ease; }
 .gh-link:hover { background: var(--surface-2, rgba(255,255,255,0.08)); }
 .gh-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 @media (max-width: 640px) { .gh-link span { display: none; } .gh-link { padding: 6px 8px; } }
+
+/* ---------- performance page ---------- */
+.timechart { touch-action: pan-y; }
+.chart text.halo { fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.legend svg { vertical-align: -1px; margin-right: 4px; }
+.datatable { margin-top: 12px; }
+.datatable summary { cursor: pointer; color: var(--ink-2); font-size: 13px; padding: 12px 0; min-height: 44px; }
+.takeaway { margin: -8px 0 14px; color: var(--ink-2); max-width: 70ch; }
+.takeaway b { color: var(--ink); font-weight: 600; }
+.datatable summary:hover { color: var(--ink); }
