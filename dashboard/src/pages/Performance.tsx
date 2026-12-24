@@ -188,7 +188,7 @@ export default function Performance() {
               series={[{ key: "clv", color: "var(--c1)", points: bets.weeks.filter((w) => w.clv != null).map((w) => ({ t: mid(w.week_start), y: w.clv!, hollow: partialBets(w.week_start),
                 tip: <><b>{fmt.signedPct(w.clv)}</b><div className="muted">week of {day(w.week_start)} · {w.n_clv} of {w.bets} bets</div></> })) }]} />
             <div className="muted small">Above zero: the market moved toward our side before tip-off. {bets.clv?.mean != null && <>Overall {fmt.signedPct(bets.clv.mean)}
-              {bets.clv.lo != null && <> (95% interval {fmt.signedPct(bets.clv.lo)} to {fmt.signedPct(bets.clv.hi)})</>}, but only on the {bets.clv.n} of {bets.clv.n_settled} bets whose line itself did not move.</>}</div>
+              {bets.clv.lo != null && <> (95% interval {fmt.signedPct(bets.clv.lo)} to {fmt.signedPct(bets.clv.hi)})</>}, measured on {bets.clv.n} of {bets.clv.n_settled} settled bets. The rest have no comparable closing price, so the average may not speak for them.</>}</div>
           </div>
         </div>
         <DataTable name="Paper bets by week" head={["Week of", "Bets", "Won–lost", "Units", "Running total", "CLV", "Bets with CLV"]}
