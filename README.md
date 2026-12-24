@@ -105,7 +105,7 @@ Every decision, including each prop that was *not* bet, is saved with a plain-la
 
 ## Self-improvement, and its limits
 
-- **Champion/challenger.** Weekly, each challenger is scored against the champion on the last 8 weeks. It is promoted only if the upper end of the CI on the NLL difference is below zero. Otherwise the champion is refit on newer data with the same config. A test checks that a worse challenger is never promoted.
+- **Champion/challenger.** Weekly, each challenger is scored against the champion on the last 8 weeks. It is promoted only if the upper end of the CI on the NLL difference is below zero. Otherwise the champion is refit on newer data with the same config. A test checks that a worse challenger is never promoted. A LightGBM + PyTorch average can join as an extra challenger; it is off by default ([decision record](docs/decisions/ensemble.md)).
 - **Recalibration.** An isotonic map from model P to observed hit rate, fit on settled lines. It is switched on only if it improves log loss on a later holdout, with the CI below zero.
 - **Retrospective.** After 50+ settled bets, Claude looks at results by segment (stat, side, edge size, rest) and proposes hypotheses. They are stored as `proposed` and change nothing until tested with the harness.
 - **Changelog.** Every champion change, recalibration and hypothesis is logged with its evidence.
