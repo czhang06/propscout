@@ -110,6 +110,11 @@ Every decision, including each prop that was *not* bet, is saved with a plain-la
 - **Retrospective.** After 50+ settled bets, Claude looks at results by segment (stat, side, edge size, rest) and proposes hypotheses. They are stored as `proposed` and change nothing until tested with the harness.
 - **Changelog.** Every champion change, recalibration and hypothesis is logged with its evidence.
 
+## Two live bugs, fixed 2026-12-23
+
+- **Bets priced from old odds.** Each pick run fetched fresh odds, then ignored them: it looked for prices up to its own start time, and the fresh ones were stamped a few seconds later. The recorded prices were 4.8 to 21.2 hours old (median 8.8). A run now bets only from the snapshot it just took, and a prop missing from it isn't bet. Bets made before this fix keep the prices they were recorded at.
+- **Starting lineups stopped loading.** Only a manual command loaded them, so from late November `started_last` was empty for almost every player. The nightly job now loads them.
+
 ## A bug worth describing: the under bias
 
 The first day-ahead dry run leaned **under on 85% of points and PRA props**. The cause was not the model. In a day-ahead run no injury report is in force yet, so "rotation minutes of teammates out" read **zero for every player**. The model had learned, correctly, that teammates being out means more scoring, so a zero pulled every projection down about 5%. With the real report in place, the model's average points prediction on recent games was 13.73 against 13.72 actual.

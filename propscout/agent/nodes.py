@@ -38,6 +38,7 @@ class RunState(TypedDict, total=False):
     now_utc: str
     game_ids: list[str]
     injury_report: str | None
+    lines_at: str               # when this run's own price snapshot was taken (unset with fetch off)
     n_lines: int
     features_path: str
     predictions_path: str
@@ -60,6 +61,19 @@ class AgentContext:
 
 def _now(state: RunState) -> datetime:
     return datetime.fromisoformat(state["now_utc"])
+
+
+def _lines(ctx: AgentContext, state: RunState) -> pd.DataFrame:
+    """The prices this run may bet. With fetch on, only the snapshot the run took itself: it is
+    stamped a few seconds after now_utc, and a prop missing from it is no longer on offer, so an
+    older price must not stand in for it."""
+    if not ctx.fetch:
+        return market.latest_lines(ctx.con, _now(state), state["game_ids"])
+    if not state.get("lines_at"):
+        return pd.DataFrame()
+    at = datetime.fromisoformat(state["lines_at"])
+    df = market.latest_lines(ctx.con, at, state["game_ids"])
+    return df[df["seen_at"] == at] if not df.empty else df
 
 
 def _dir(state: RunState) -> Path:
@@ -95,11 +109,18 @@ def fetch_injuries(state: RunState, runtime: Runtime[AgentContext]) -> dict:
 
 def fetch_lines(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     ctx = runtime.context
-    if ctx.fetch and state["game_ids"]:
+    if not state["game_ids"]:
+        return {"n_lines": 0}
+    out: dict = {}
+    if ctx.fetch:
         from ..ingest import lines
-        lines.log_lines(ctx.con, run_label=f"agent:{state['run_type']}")
-    n = len(market.latest_lines(ctx.con, _now(state), state["game_ids"])) if state["game_ids"] else 0
-    return {"n_lines": n}
+        label = f"agent:{state['run_type']}"
+        if lines.log_lines(ctx.con, run_label=label):
+            at = ctx.con.execute("SELECT max(seen_at) FROM prop_lines WHERE run_label = ?", [label]).fetchone()[0]
+            out["lines_at"] = at.isoformat()
+        else:
+            log.warning("no prices came back; this run places no bets")
+    return {**out, "n_lines": len(_lines(ctx, {**state, **out}))}
 
 
 def build_features(state: RunState, runtime: Runtime[AgentContext]) -> dict:
@@ -118,10 +139,10 @@ def predict(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     ctx = runtime.context
     feats = pd.read_parquet(state["features_path"])
     path = _dir(state) / "predictions.parquet"
-    if feats.empty:
+    lines = _lines(ctx, state)
+    if feats.empty or lines.empty:
         pd.DataFrame().to_parquet(path)
         return {"predictions_path": str(path), "n_predictions": 0}
-    lines = market.latest_lines(ctx.con, _now(state), state["game_ids"])
     lines = lines[lines["player_id"].notna()].astype({"player_id": "int64"})
     j = lines.merge(feats, on=["game_id", "player_id"], how="inner", suffixes=("", "_f"))
     parts = []
@@ -174,7 +195,7 @@ def place_bets(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     bets = select(candidates(preds, pol), bal, staked, pol, already_bet=taken)
     if bets.empty:
         return {"bet_ids": []}
-    now = _now(state)
+    now = datetime.fromisoformat(state["lines_at"]) if state.get("lines_at") else _now(state)
     bets["bet_id"] = [bet_id(state["run_id"], r) for _, r in bets.iterrows()]
     rows = pd.DataFrame({
         "bet_id": bets["bet_id"], "run_id": state["run_id"], "dry_run": ctx.dry_run, "placed_at": now,
