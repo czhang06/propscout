@@ -296,6 +296,32 @@ def cmd_agent(args) -> None:
         from .agent import scorer
         res = scorer.settle(con)
         print(f"settled {len(res)} bets" + (f": {res['status'].value_counts().to_dict()}" if len(res) else ""))
+    elif args.action == "record":
+        import json
+        from .agent import record
+        rec = record.record(con)
+        v = record.verdict(rec)
+        print(json.dumps(record.as_json(rec, v), indent=2) if args.json else record.format_record(rec, v))
+    elif args.action == "clv-recompute":
+        from .agent import clv
+        ch = clv.recompute(con, apply=args.apply)
+        print(f"{len(ch)} settled bets, {int(ch['changed'].sum())} with a different closing line or CLV")
+        real = ch[~ch["dry_run"].astype(bool)]
+        for name, col in (("old", "clv_p_old"), ("new", "clv_p")):
+            x = real[col].astype(float)
+            print(f"  {name} avg CLV (bankroll bets): {x.mean():+.2%} on {x.notna().sum()} of {len(x)}")
+        print("saved; old values kept in bet_clv" if args.apply else "nothing written; add --apply to save")
+    elif args.action == "clv-check":
+        from .agent import clv, record
+        print("dispersion fit on past box scores:", {k: round(v, 3) for k, v in clv.fit_dispersion(con).items()})
+        print("in use (config.LINE_DISPERSION):  ", config.LINE_DISPERSION)
+        print("\nmean absolute error predicting DraftKings' no-vig price from FanDuel's at a different line:")
+        print(clv.check_conversion(con).round(4).to_string(index=False))
+        print("\naverage CLV if the dispersion were different:")
+        for k in (0.5, 1, 2, 4):
+            r = record.record(con, {s: d * k for s, d in config.LINE_DISPERSION.items()})
+            print(f"  x{k:<4} vs offer {r['clv'].mean:+.2%} [{r['clv'].lo:+.2%}, {r['clv'].hi:+.2%}]   "
+                  f"vs recorded {r['clv_recorded'].mean:+.2%} [{r['clv_recorded'].lo:+.2%}, {r['clv_recorded'].hi:+.2%}]")
     elif args.action == "nightly":
         from .learn import loop
         print(loop.nightly(con, force_weekly=args.force_weekly))
@@ -372,6 +398,11 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--no-fetch", action="store_true", help="use stored schedule/lines/injuries only")
     run.add_argument("--resume", help="resume a failed run by run_id")
     ags.add_parser("score", help="settle finished paper bets").set_defaults()
+    rc = ags.add_parser("record", help="betting record with CIs, and the verdict against the pre-set bar")
+    rc.add_argument("--json", action="store_true")
+    cr = ags.add_parser("clv-recompute", help="re-measure CLV on settled bets (shows changes; --apply saves)")
+    cr.add_argument("--apply", action="store_true")
+    ags.add_parser("clv-check", help="how well prices at different lines are compared, and does it matter")
     nt = ags.add_parser("nightly", help="settle, then the weekly learning loop if due")
     nt.add_argument("--force-weekly", action="store_true")
     ags.add_parser("train", help="train champion models for the lined stats (first-time setup)")
