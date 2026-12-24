@@ -161,6 +161,15 @@ CREATE TABLE IF NOT EXISTS hypotheses (
     tested_at TIMESTAMP, result VARCHAR
 );
 
+-- Weekly monitoring (monitor/): one row per week x stat x model x metric. Append-only by key.
+CREATE TABLE IF NOT EXISTS monitor_metrics (
+    week_start DATE, stat VARCHAR, model_version VARCHAR,
+    source VARCHAR,          -- 'live' or 'backfill'
+    metric VARCHAR,          -- nll, mae, coverage80, ece_over, logloss_over
+    value DOUBLE, n INTEGER, computed_at TIMESTAMP,
+    PRIMARY KEY (week_start, stat, model_version, source, metric)
+);
+
 CREATE OR REPLACE VIEW team_game_pace AS
 SELECT t.*, o.poss AS opp_poss,
        48.0 * ((t.poss + o.poss) / 2.0) / (t.min / 5.0) AS pace

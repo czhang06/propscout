@@ -339,6 +339,11 @@ def cmd_agent(args) -> None:
               .to_string(index=False))
 
 
+def cmd_monitor(args) -> None:
+    from .monitor import commands
+    commands.main(args)
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="propscout")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -408,6 +413,18 @@ def main(argv: list[str] | None = None) -> None:
     ags.add_parser("train", help="train champion models for the lined stats (first-time setup)")
     ags.add_parser("status", help="bankroll, open bets, results, champions")
     ag.set_defaults(fn=cmd_agent)
+    mo = sub.add_parser("monitor", help="weekly model scores, input drift and alerts")
+    mos = mo.add_subparsers(dest="action", required=True)
+    mr = mos.add_parser("run", help="score finished weeks of production predictions now")
+    mr.add_argument("--since", help="YYYY-MM-DD: rescore every week from this one on")
+    mos.add_parser("status", help="latest week; exits 1 on alerts, errors or a stale check")
+    mb = mos.add_parser("backfill", help="walk-forward history over past seasons (trains models, slow)")
+    mb.add_argument("--refit-months", type=int, default=1)
+    mos.add_parser("load-backfill", help="load the backfill results shipped with the code")
+    mos.add_parser("report", help="alerts per season in the stored backfill, and the live weeks")
+    mc = mos.add_parser("check-run", help="input drift for one agent run")
+    mc.add_argument("run_id")
+    mo.set_defaults(fn=cmd_monitor)
     dsh = sub.add_parser("dashboard", help="open the dashboard in its own window (local server)")
     dsh.add_argument("--no-open", action="store_true")
     dsh.add_argument("--port", type=int, default=5180)
