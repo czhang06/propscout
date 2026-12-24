@@ -1,6 +1,6 @@
 # Should the LightGBM + PyTorch ensemble ship?
 
-**Status: recommendation is not to ship. Charles decides.** Measured 2026-12-24. The flag is off.
+**Status: decided 2026-12-24, not shipping.** Measured the same day. The flag stays off.
 
 The ensemble predicts a player's stat better than production LightGBM, by a small, repeatable margin.
 But on props with a real sportsbook line, which is what the agent bets on, it is no better. The
@@ -9,7 +9,7 @@ and a weekly retrain that takes 1.7 times as long.
 
 ## Options
 
-1. **Don't ship (recommended).** Production stays on LightGBM. The code stays, behind a flag that is off.
+1. **Don't ship (chosen).** Production stays on LightGBM. The code stays, behind a flag that is off.
 2. **Ship.** Publish the image with PyTorch and turn the flag on. The weekly gate then decides per stat.
 3. **Delete the code.** Saves some upkeep, but the settled-props check below is worth rerunning with more games.
 
