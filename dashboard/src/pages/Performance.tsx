@@ -12,6 +12,7 @@ const KIND: Record<Version["kind"], string> = {
   promotion: "New model promoted", refit: "Routine refit", manual: "Changed by hand", initial: "First model",
 };
 const long = (d: string) => new Date(utc(d)).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const MIN_WEEK = 100; // weeks with fewer player-games (season edges, playoffs) are listed but not drawn: mostly noise
 const mid = (week: string) => utc(week) + 3.5 * DAY;
 
 function DataTable({ name, head, rows }: { name: string; head: string[]; rows: ReactNode[][] }) {
@@ -62,17 +63,18 @@ export default function Performance() {
 
   const weekly = (m: "nll" | "coverage80", f: (v: number) => string): TimeSeries[] => sources.map((s) => ({
     key: s, color: SOURCE[s].color, dashed: s === "backfill",
-    points: weeks.filter((w) => w.source === s && w[m] != null).map((w): TimePoint => ({
+    points: weeks.filter((w) => w.source === s && w[m] != null && w[`n_${m}`]! >= MIN_WEEK).map((w): TimePoint => ({
       t: mid(w.week_start), y: w[m]!, hollow: w.partial || s === "backfill",
       tip: <><b>{f(w[m]!)}</b> <span className="muted">{SOURCE[s].label.toLowerCase()}</span>
         <div className="muted">week of {long(w.week_start)}{w.partial ? " (still in progress)" : ""} · {w[`n_${m}`]} player-games</div></>,
     })),
   }));
   const liveWeeks = new Set(weeks.filter((w) => w.source === "live").map((w) => w.week_start));
-  const band = weeks.filter((w) => w.n_coverage80 && (w.source === "live" || !liveWeeks.has(w.week_start))).map((w) => {
+  const band = weeks.filter((w) => (w.n_coverage80 ?? 0) >= MIN_WEEK && (w.source === "live" || !liveWeeks.has(w.week_start))).map((w) => {
     const half = 1.96 * Math.sqrt((data.target_coverage * (1 - data.target_coverage)) / w.n_coverage80!);
     return { t: mid(w.week_start), lo: data.target_coverage - half, hi: data.target_coverage + half };
   });
+  const thin = weeks.some((w) => (w.n_coverage80 ?? 0) < MIN_WEEK);
   const cal = data.calibration.find((c) => c.stat === stat);
   const calSeries = cal ? (["model", "market"] as const).map((k) => ({
     key: k, label: k === "model" ? "Model" : "Market", color: k === "model" ? "var(--c1)" : "var(--c2)", square: k === "market",
@@ -124,7 +126,7 @@ export default function Performance() {
           <TimeChart label={`${STAT_NAME[stat]} 80% interval coverage by week`} series={weekly("coverage80", (v) => fmt.pct(v))} domain={domain} markers={markers}
                      yFormat={(v) => `${Math.round(v * 100)}%`} yLabel="results inside the range" band={band}
                      refLine={{ y: data.target_coverage, label: "80% target" }} minSpan={0.16} />
-          <div className="muted small">Shaded: where about 19 in 20 weeks would land by luck alone if the ranges were right.</div>
+          <div className="muted small">Shaded: where about 19 in 20 weeks would land by luck alone if the ranges were right.{thin && ` Weeks with under ${MIN_WEEK} player-games are only in the table.`}</div>
         </div>
       </div>
       <DataTable name="Weekly forecast metrics" head={["Week of", "Source", "NLL", "In 80% range", "Average miss", "Player-games"]}
