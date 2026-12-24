@@ -110,6 +110,11 @@ Every decision, including each prop that was *not* bet, is saved with a plain-la
 - **Retrospective.** After 50+ settled bets, Claude looks at results by segment (stat, side, edge size, rest) and proposes hypotheses. They are stored as `proposed` and change nothing until tested with the harness.
 - **Changelog.** Every champion change, recalibration and hypothesis is logged with its evidence.
 
+## Two live bugs, fixed 2026-12-23
+
+- **Bets priced from old odds.** Each pick run fetched fresh odds, then ignored them: it looked for prices up to its own start time, and the fresh ones were stamped a few seconds later. The recorded prices were 4.8 to 21.2 hours old (median 8.8). A run now bets only from the snapshot it just took, and a prop missing from it isn't bet. Bets made before this fix keep the prices they were recorded at.
+- **Starting lineups stopped loading.** Only a manual command loaded them, so from late November `started_last` was empty for almost every player. The nightly job now loads them.
+
 ## Monitoring
 
 Once a week, after Monday's settlement and retraining, `propscout/monitor` scores the finished week of production predictions and writes the results to DuckDB (`monitor_metrics`, `monitor_drift`, `monitor_alerts`).
@@ -129,7 +134,7 @@ Once a week, after Monday's settlement and retraining, `propscout/monitor` score
 
 The NLL and coverage rules are weak on their own: they caught the 10% error in 17 and 3 of 107 weeks. Three of the 11 unexplained weeks are the first full week of the playoffs and two the last week of the regular season.
 
-The first live run also found a real gap: starting lineups have not been loaded since 2026-11-25, so `started_last` is empty in almost every current prediction.
+The first live run also found a real gap: starting lineups had not been loaded since 2026-11-25, so `started_last` was empty in almost every prediction. It is fixed (above).
 
 ```bash
 propscout monitor run             # score finished weeks now
@@ -163,7 +168,7 @@ A smaller under lean of about 4 points of probability remains on points and PRA.
 
 **Closing-line value (CLV)** is the no-vig probability of the bet's side at the last price before tip (30 minutes old at most) minus the no-vig probability when the bet was placed. Positive means the market moved toward the bet. If the line itself moved, the closing price is converted to the bet's line with a negative binomial, so those bets still count.
 
-**Why two CLV figures.** The agent has been pricing bets from an older snapshot (4.8 to 21.2 hours old, median 8.8), not from the one it takes at pick time. Measured from that old price, CLV looks positive, but nobody could have bet it any more. Measured from the price really on offer, it is about zero. The headline figure is the one from the price on offer.
+**Why two CLV figures.** Until a fix on 2026-12-23, the agent priced bets from an older snapshot (4.8 to 21.2 hours old, median 8.8), not from the one it takes at pick time. Measured from that old price, CLV looks positive, but nobody could have bet it any more. Measured from the price really on offer, it is about zero. The headline figure is the one from the price on offer.
 
 ### The bar for claiming an edge
 
