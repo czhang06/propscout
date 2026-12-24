@@ -193,6 +193,7 @@ propscout eval                # rolling evaluation vs the baseline
 propscout ablate              # feature-group ablations
 propscout agent run --dry-run # one agent run without touching the bankroll
 propscout agent status        # bankroll, results and current champions
+propscout export-performance  # rebuild only the Performance page data
 propscout agent record        # betting record with CIs, and the verdict against the bar
 propscout agent clv-recompute # re-measure CLV on settled bets (add --apply to save)
 propscout dashboard           # local dashboard at http://127.0.0.1:5180
@@ -252,6 +253,7 @@ propscout/
   agent/       LangGraph workflow, policy, explanations, bankroll, scorer
   learn/       registry, champion/challenger, recalibration, retrospective
   export.py    JSON snapshots for the dashboard
+  performance.py  weekly forecast scores, calibration, bet record (Performance page)
   serve.py     local dashboard server
 dashboard/     React + Vite frontend
 tests/

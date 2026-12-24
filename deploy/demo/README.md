@@ -6,5 +6,7 @@ bankroll) and scores them against real closing lines. Nothing here is a wager or
 
 - `data/` is pushed by the PropScout server every 30 minutes when something changes.
   Sportsbook prices are removed before publishing.
+- The Performance page reads `data/performance.json`: weekly forecast scores, calibration of
+  P(over), the paper-bet record and model changes. It is as fresh as the last push, not real-time.
 - `.github/workflows/pages.yml` builds the dashboard from the code repo in public-demo
   mode (team-colour jerseys instead of player photos) and deploys it to GitHub Pages.
