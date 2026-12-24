@@ -86,7 +86,7 @@ export function useSessionState<T>(key: string, initial: T): [T, (v: T) => void]
 
 /** Warm the cache for every page's data so switching tabs is instant. */
 export function prefetchAll() {
-  ["meta", "today", "clusters", "bets", "models"].forEach((n) => load(n).catch(() => undefined));
+  ["meta", "today", "clusters", "bets", "models", "performance"].forEach((n) => load(n).catch(() => undefined));
 }
 
 export const headshot = (id: number) => `https://cdn.nba.com/headshots/nba/latest/260x190/${id}.png`;
@@ -126,5 +126,5 @@ export const STAT_NAME: Record<string, string> = {
 /** Colour per tag: 3 nominal tags take the first three validated slots; an ordinal axis
  *  (rebounding, low -> high) takes one blue ramp, brighter = more. */
 export const NOMINAL = ["var(--c1)", "var(--c2)", "var(--c3)"];
-export const ORDINAL = ["#184f95", "#2a78d6", "#6da7ec", "#b7d3f6"];
+export const ORDINAL = ["var(--o1)", "var(--o2)", "var(--o3)", "var(--o4)"]; // stepped per theme in styles.css
 export const tagColor = (ordinal: boolean, i: number) => (ordinal ? ORDINAL[i] : NOMINAL[i]) ?? "var(--muted)";

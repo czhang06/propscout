@@ -419,6 +419,11 @@ def export_all(con: duckdb.DuckDBPyConnection) -> dict:
     _write("bets.json", b)
     m = models_section(con)
     _write("models.json", m)
+    try:  # an extra page: a problem here must not stop the rest of the export
+        from . import performance
+        performance.export(con)
+    except Exception:
+        log.exception("performance page export failed; keeping the previous file")
     from .agent import bankroll
     meta = {"generated_at": datetime.now(timezone.utc).replace(tzinfo=None), "season": season,
             "bankroll": bankroll.balance(con), "open_exposure": bankroll.open_exposure(con),

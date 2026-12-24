@@ -3,12 +3,13 @@ import { PUBLIC_DEMO, fmt, prefetchAll, routeQuery, useData, useRoute } from "./
 import Bets from "./pages/Bets";
 import Models from "./pages/Models";
 import Overview from "./pages/Overview";
+import Performance from "./pages/Performance";
 import Player from "./pages/Player";
 import Players from "./pages/Players";
 import Today from "./pages/Today";
 import type { Meta } from "./types";
 
-const TABS: [string, string][] = [["today", "Today"], ["overview", "Overview"], ["players", "Players"], ["bets", "Bets"], ["models", "Models"]];
+const TABS: [string, string][] = [["today", "Today"], ["overview", "Overview"], ["players", "Players"], ["bets", "Bets"], ["performance", "Performance"], ["models", "Models"]];
 
 export default function App() {
   const [page, arg] = useRoute();
@@ -42,7 +43,7 @@ export default function App() {
       )}
       <main>
         {page === "overview" ? <Overview /> : page === "players" ? <Players /> : page === "player" ? <Player key={arg} id={arg} />
-          : page === "bets" ? <Bets /> : page === "models" ? <Models /> : <Today />}
+          : page === "bets" ? <Bets /> : page === "performance" ? <Performance /> : page === "models" ? <Models /> : <Today />}
       </main>
     </div>
   );
