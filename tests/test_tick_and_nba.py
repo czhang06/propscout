@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -62,3 +64,12 @@ def test_pace_view(con):
 def test_matchup_parsing():
     assert nba._split_matchup("MIA vs. PHI") == (True, "PHI")
     assert nba._split_matchup("MIA @ PHI") == (False, "PHI")
+
+
+def test_a_tick_with_nothing_due_does_not_load_the_model_code():
+    code = ("import sys; from datetime import datetime; from propscout import db, tick; "
+            "tick.nba.ingest_schedule = lambda *a, **k: 0; "
+            "tick.run_tick(db.connect(':memory:'), datetime(2026, 12, 20, 8, 0)); "
+            "print([m for m in ('scipy.stats', 'sklearn', 'lightgbm', 'anthropic') if m in sys.modules])")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
