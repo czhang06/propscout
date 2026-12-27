@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from propscout import performance, public_demo
+from propscout import db, performance, public_demo
 from propscout.eval.dist import poisson
 from propscout.learn import registry
 
@@ -43,9 +43,8 @@ def world(con, tmp_path, monkeypatch):
         con.execute("INSERT INTO games VALUES (?, '2026-27', ?, ?, 'BOS', 'NYK', 3, ?)", [gid, d.date(), tip, tip])
         mu = rng.uniform(10, 25, 40)
         y = rng.poisson(mu)
-        for p in range(40):
-            con.execute("INSERT INTO player_games (game_id, player_id, game_date, pts, reb, ast) VALUES (?, ?, ?, ?, 5, 5)",
-                        [gid, p, d.date(), int(y[p])])
+        db.upsert(con, "player_games", pd.DataFrame({"game_id": gid, "player_id": range(40), "game_date": d.date(),
+                                                     "pts": y, "reb": 5, "ast": 5}))
         line = np.floor(mu) + 0.5
         one = pd.DataFrame({
             "game_id": gid, "player_id": range(40), "game_date": pd.Timestamp(d), "stat": "pts", "book": "x", "line": line,
