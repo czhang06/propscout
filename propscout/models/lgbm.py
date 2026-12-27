@@ -6,6 +6,10 @@ stopping on the newest ~10%); the newest 10% also train the variance model on
 squared residuals the mean model has not seen. The mean model is then refit on
 all rows with 10% more trees than early stopping chose (at least 50).
 
+With shape="half_normal" the prediction is the average of that negative binomial and a normal
+with the same mean and variance (whole numbers, nothing below 0). For points and points +
+rebounds + assists the negative binomial alone leans too far right and makes games of 0-2 too rare.
+
 Feature groups come from the feature_groups table, so ablations drop whole
 groups by name.
 """
@@ -35,7 +39,11 @@ class LGBMDistribution:
     refit_months = 3
 
     def __init__(self, feature_groups: dict[str, list[str]], exclude_groups: tuple[str, ...] = (),
-                 holdout_frac: float = 0.1, max_train_rows: int = 300_000, seed: int = 0):
+                 holdout_frac: float = 0.1, max_train_rows: int = 300_000, seed: int = 0,
+                 shape: str = "negbin"):
+        if shape not in ("negbin", "half_normal"):
+            raise ValueError(f"unknown shape {shape!r}")
+        self.shape = shape
         self.groups = feature_groups
         self.exclude_groups = tuple(exclude_groups)
         self.holdout_frac = holdout_frac
@@ -43,6 +51,8 @@ class LGBMDistribution:
         self.seed = seed
         if exclude_groups:
             self.name = f"{self.name}-no_{'+'.join(exclude_groups)}"
+        if shape != "negbin":
+            self.name = f"{self.name}-{shape}"
 
     def _X(self, df: pd.DataFrame) -> pd.DataFrame:
         X = df[self.features_].astype(float)
@@ -82,7 +92,10 @@ class LGBMDistribution:
         mu = np.clip(self.mean_model_.predict(X), 0.02, None)
         var = self.var_model_.predict(X.assign(_mu=mu))
         var = np.maximum(var, mu * 1.02)  # never under-dispersed relative to Poisson
-        return D.negbin(mu, var, D.STAT_MAX[stat])
+        nb = D.negbin(mu, var, D.STAT_MAX[stat])
+        if getattr(self, "shape", "negbin") == "negbin":  # models saved before `shape` existed don't have it
+            return nb
+        return D.Dist((nb.pmf + D.normal(nb.mean(), np.sqrt(nb.var()), D.STAT_MAX[stat]).pmf) / 2)
 
     def importance(self) -> pd.DataFrame:
         gain = self.mean_model_.booster_.feature_importance("gain")

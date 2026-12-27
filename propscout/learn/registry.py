@@ -61,7 +61,8 @@ def build(model_type: str, groups: dict[str, list[str]], cfg: dict | None = None
     from ..models.regression import CountRegression
     cfg = cfg or {}
     if model_type == "lgbm":
-        return LGBMDistribution(groups, exclude_groups=tuple(cfg.get("exclude_groups", ())))
+        return LGBMDistribution(groups, exclude_groups=tuple(cfg.get("exclude_groups", ())),
+                                shape=cfg.get("shape", "negbin"))
     if model_type == "glm":
         return CountRegression(exclude_groups=tuple(cfg.get("exclude_groups", ())))
     if model_type == ENSEMBLE:

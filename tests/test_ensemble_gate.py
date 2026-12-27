@@ -11,6 +11,8 @@ from propscout import config
 from propscout.eval import dist as D
 from propscout.learn import ensemble_report, registry, retrain
 
+registry_build = registry.build                 # the real one; the `reg` fixture replaces it
+
 GROUPS = {"form": ["pts_ewm12", "pts_l15"], "comparables": ["comp"], "noise": ["noise"]}
 FLAG = "PROPSCOUT_ENSEMBLE_CHALLENGER"
 ENS = registry.ENSEMBLE
@@ -90,14 +92,17 @@ def test_flag_is_off_by_default_and_needs_an_explicit_yes(monkeypatch):
 def test_flag_off_leaves_the_gate_as_it_was(monkeypatch, con, reg):
     monkeypatch.delenv(FLAG, raising=False)
     monkeypatch.setattr(registry, "torch_available", lambda: pytest.fail("PyTorch must not even be looked for"))
-    assert retrain.weekly_challengers() is retrain.CHALLENGERS
+    assert retrain.weekly_challengers("reb") is retrain.CHALLENGERS and retrain.weekly_challengers("ast") is retrain.CHALLENGERS
+    assert retrain.weekly_challengers("pts") == retrain.weekly_challengers("pra") == [*retrain.CHALLENGERS, retrain.SHAPE_CHALLENGER]
+    assert registry_build("lgbm", GROUPS, retrain.SHAPE_CHALLENGER[1]).shape == "half_normal"
+    assert registry_build("lgbm", GROUPS, retrain.CHALLENGERS[0][1]).shape == "negbin"
     assert [m for m, _ in retrain.CHALLENGERS] == ["lgbm", "lgbm", "glm"]
     df = feats()
     v = champion(con, df)
     reg[1].clear()
     out = retrain.challenge(con, df, "pts")
-    # champion, comparables-in LightGBM, GLM on the holdout; then the refresh and the explainer
-    assert reg[1] == ["lgbm", "lgbm", "glm", "lgbm", "glm"]
+    # champion, comparables-in LightGBM, GLM, the other shape on the holdout; then the refresh and the explainer
+    assert reg[1] == ["lgbm", "lgbm", "glm", "lgbm", "lgbm", "glm"]
     assert out["decision"] == "refreshed" and out["champion"] == v
     assert list(out) == ["stat", "decision", "version", "holdout_start", "n_test", "champion", "champion_nll",
                          "challengers"]
@@ -111,7 +116,7 @@ def test_flag_on_adds_the_ensemble_and_the_gate_can_promote_it(monkeypatch, con,
     df = feats()
     champion(con, df)
     out = retrain.challenge(con, df, "pts")
-    assert out["decision"] == "refreshed" and [c["model_type"] for c in out["challengers"]] == ["lgbm", "glm", ENS]
+    assert out["decision"] == "refreshed" and [c["model_type"] for c in out["challengers"]] == ["lgbm", "glm", "lgbm", ENS]
     means["lgbm"], means[ENS] = 14.0, 20.0
     out = retrain.challenge(con, df, "pts")
     assert out["decision"] == "promoted" and f"-{ENS}-" in out["version"]

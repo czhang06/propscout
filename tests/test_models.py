@@ -66,6 +66,19 @@ def test_lgbm_fits_proper_distribution_and_drops_groups():
     assert "opp_allowed_reb100_ewm" not in no_opp.features_ and no_opp.name.endswith("-no_opponent")
 
 
+def test_lgbm_half_normal_shape_keeps_the_mean_and_makes_low_games_likelier():
+    df = synth(4000)
+    groups = {"form": ["reb_ewm12"], "opponent": ["opp_allowed_reb100_ewm"], "roles": ["tag_rebounding"]}
+    nb, half = LGBMDistribution(groups), LGBMDistribution(groups, shape="half_normal")
+    for m in (nb, half):
+        m.fit(df.iloc[:3500], "reb")
+    a, b = nb.predict(df.iloc[3500:], "reb"), half.predict(df.iloc[3500:], "reb")
+    assert np.allclose(b.pmf.sum(axis=1), 1) and abs((a.mean() - b.mean()).mean()) < 0.1
+    assert b.pmf[:, 0].mean() > a.pmf[:, 0].mean() and half.name.endswith("-half_normal")
+    del nb.shape                                     # a champion pickled before the option existed
+    assert np.array_equal(nb.predict(df.iloc[3500:], "reb").pmf, a.pmf)
+
+
 def test_refit_cadence_still_trains_strictly_before():
     from test_eval import Spy, _feats
     spy = Spy()

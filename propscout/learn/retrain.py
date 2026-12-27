@@ -29,6 +29,9 @@ CHALLENGERS = [
     ("lgbm", {}),                                   # comparables back in, in case they start to help
     ("glm", {}),
 ]
+# A less right-skewed shape, tried only where it helped in testing: it made rebounds and assists worse.
+SHAPE_CHALLENGER = ("lgbm", {"exclude_groups": ["comparables"], "shape": "half_normal"})
+SHAPE_STATS = ("pts", "pra")
 # LightGBM + PyTorch MLP, comparables out, archetype in. Tried only when config.ensemble_challenger() is on.
 ENSEMBLE_CHALLENGER = (registry.ENSEMBLE, {"exclude_groups": ["comparables"]})
 HOLDOUT_WEEKS = 8
@@ -39,15 +42,17 @@ def _score(model, train: pd.DataFrame, test: pd.DataFrame, stat: str) -> np.ndar
     return metrics.nll(model.predict(test, stat), test[stat].to_numpy(int))
 
 
-def weekly_challengers() -> list[tuple[str, dict]]:
-    """CHALLENGERS, plus the LightGBM + PyTorch average when its flag is on and PyTorch is there."""
+def weekly_challengers(stat: str) -> list[tuple[str, dict]]:
+    """CHALLENGERS, plus the other shape for points and PRA, plus the LightGBM + PyTorch average
+    when its flag is on and PyTorch is there."""
+    base = [*CHALLENGERS, SHAPE_CHALLENGER] if stat in SHAPE_STATS else CHALLENGERS
     if not config.ensemble_challenger():
-        return CHALLENGERS
+        return base
     if not registry.torch_available():
         log.warning("PROPSCOUT_ENSEMBLE_CHALLENGER is on but PyTorch isn't installed; "
                     "running the weekly check without the ensemble")
-        return CHALLENGERS
-    return [*CHALLENGERS, ENSEMBLE_CHALLENGER]
+        return base
+    return [*base, ENSEMBLE_CHALLENGER]
 
 
 def compare(feats: pd.DataFrame, stat: str, champ_type: str, champ_cfg: dict, challengers: list, groups: dict,
@@ -89,7 +94,7 @@ def challenge(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, stat: str,
         raise RuntimeError(f"no champion for {stat}; run bootstrap first")
     champ_version, champ_type, champ_cfg = row[0], row[1], json.loads(row[2] or "{}")
     if challengers is None:
-        challengers = weekly_challengers()
+        challengers = weekly_challengers(stat)
     refresh = "refresh: no challenger clearly better; same config, newer data"
     if champ_type in registry.NEEDS_TORCH and not registry.torch_available():
         log.error("%s: champion %s needs PyTorch, which isn't installed; going back to LightGBM", stat, champ_version)
