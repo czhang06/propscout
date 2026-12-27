@@ -2,11 +2,13 @@
 
   open    first tick after 09:00 ET each day: snapshot every prop line
   pick    just before each game's cutoff (tip - CUTOFF_MINUTES): line snapshot +
-          the injury report in force at that moment
+          the injury report in force at that moment. If that window was missed or the run
+          failed (one retry), it can still start until tip - PICK_LATEST_MINUTES
   close   just before tip (tip - CLOSE_MINUTES): line snapshot (closing line)
   logs    first tick after 05:00 ET: refresh current-season game logs, starters and schedule
   monitor once a week, after that week's last 'logs': score the finished week (monitor/)
-Each action is recorded in tick_log so it runs once per key.
+Each action is recorded in tick_log so it runs once per key. A schedule outage doesn't stop
+a tick: it goes on with the games already stored.
 """
 from __future__ import annotations
 
@@ -44,7 +46,8 @@ def due_actions(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> list[tuple
     for tip in tips:
         key = tip.isoformat()
         cutoff = tip - timedelta(minutes=config.CUTOFF_MINUTES)
-        if cutoff - timedelta(minutes=15) <= now_utc < cutoff and not _done(con, "pick", key):
+        latest = tip - timedelta(minutes=config.PICK_LATEST_MINUTES)
+        if cutoff - timedelta(minutes=15) <= now_utc < latest and not _done(con, "pick", key):
             due.append(("pick", key))
         close_at = tip - timedelta(minutes=config.CLOSE_MINUTES)
         if close_at - timedelta(minutes=12) <= now_utc < tip - timedelta(minutes=2) and not _done(con, "close", key):
@@ -61,25 +64,45 @@ def _export(con: duckdb.DuckDBPyConnection) -> None:
         log.exception("dashboard export failed")
 
 
-def _run_pick_agent(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> bool:
-    """Run the agent for games tipping in the next window. On failure, fall back to
-    plain logging so the line and injury data are still captured."""
+def _run_pick_agent(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> tuple[bool, bool]:
+    """Run the agent for games tipping in the next window. On failure, fall back to plain logging
+    so the line and injury data are still captured. Returns (agent finished, prices were logged)."""
     from .agent.graph import run_agent
     from .agent.nodes import AgentContext
     try:
         run_agent(AgentContext(con=con, window_minutes=config.CUTOFF_MINUTES + 20), run_type="pick",
                   now_utc=now_utc)
         _export(con)
-        return True
+        return True, True
     except Exception:
         log.exception("agent pick run failed; logging lines and injuries only")
         try:
             lines.log_lines(con, run_label="pick")
             injuries.ingest_for_cutoff(con, now_utc)
-            return True
+            return False, True
         except Exception:
             log.exception("fallback logging failed too")
-            return False
+            return False, False
+
+
+def _mark_picks(con: duckdb.DuckDBPyConnection, keys: list[str], agent_ok: bool, now_utc: datetime) -> None:
+    """A failed run is tried once more on a later tick (each try is a full price fetch)."""
+    for key in keys:
+        if agent_ok or _done(con, "pick_try", key):
+            _mark(con, "pick", key, now_utc)
+        else:
+            _mark(con, "pick_try", key, now_utc)
+
+
+def _warn_missed_picks(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> None:
+    """Log each tip-off, once, that is now too close (or just past) without a pick run."""
+    for (tip,) in con.execute("SELECT DISTINCT tip_utc FROM games WHERE tip_utc BETWEEN ? AND ? ORDER BY 1",
+                              [now_utc - timedelta(hours=1),
+                               now_utc + timedelta(minutes=config.PICK_LATEST_MINUTES)]).fetchall():
+        key = tip.isoformat()
+        if not _done(con, "pick", key) and not _done(con, "pick_missed", key):
+            log.warning("no pick run for the games tipping at %s UTC: its window passed", key)
+            _mark(con, "pick_missed", key, now_utc)
 
 
 def _run_monitor(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> None:
@@ -95,13 +118,21 @@ def _run_monitor(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> None:
 def run_tick(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None) -> list[tuple[str, str]]:
     now_utc = now_utc or datetime.now(timezone.utc).replace(tzinfo=None)
     season = config.season_for(now_utc.date())
-    nba.ingest_schedule(con, season)  # cached ~30 min
+    try:
+        nba.ingest_schedule(con, season)  # cached ~30 min
+    except Exception:
+        log.exception("schedule refresh failed; using the stored games")
     due = due_actions(con, now_utc)
+    _warn_missed_picks(con, now_utc)
     snapshot_done = False
     # A pick window runs the agent, which logs lines and the injury report itself.
-    if any(k == "pick" for k, _ in due):
-        snapshot_done = _run_pick_agent(con, now_utc)
+    picks = [key for k, key in due if k == "pick"]
+    if picks:
+        agent_ok, snapshot_done = _run_pick_agent(con, now_utc)
+        _mark_picks(con, picks, agent_ok, now_utc)
     for kind, key in due:
+        if kind == "pick":
+            continue
         try:
             if kind == "logs":
                 nba.ingest_season_logs(con, season)
@@ -112,9 +143,8 @@ def run_tick(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None) ->
                 from .learn import loop
                 log.info("nightly: %s", loop.nightly(con, now_utc))
                 _export(con)
-            elif kind in ("open", "pick", "close"):
+            elif kind in ("open", "close"):
                 # Several tips can be due at once; one snapshot covers all of them.
-                # (pick windows were handled by _run_pick_agent above, including injuries)
                 if not snapshot_done:
                     lines.log_lines(con, run_label=kind)
                     snapshot_done = True

@@ -43,6 +43,8 @@ FEATURE_LABELS = {
     "pf36": "Fouls per 36", "mpg": "Minutes per game", "start_rate": "Share of games started",
 }
 N_SIMILAR = 6
+MIN_PROFILE_MINUTES = 150  # season minutes before a player gets a dot and a page
+MIN_PROFILES = 50
 _EXTRA_LABELS = {"pts_cv": "points game-to-game variation", "min_pg": "minutes per game", "pts_pg": "points per game",
                  "reb_pg": "rebounds per game", "ast_pg": "assists per game", "fg3m_pg": "threes per game"}
 
@@ -129,7 +131,13 @@ def _records(df: pd.DataFrame) -> list[dict]:
 
 
 def _current_season(con) -> str:
-    return con.execute("SELECT max(season) FROM player_games").fetchall()[0][0]
+    """The newest season with enough players past MIN_PROFILE_MINUTES to draw the player pages: for
+    the first week or so of a season that is still the one before."""
+    row = con.execute("""SELECT max(season) FROM (
+                             SELECT season FROM (SELECT season, player_id FROM player_games GROUP BY ALL
+                                                 HAVING sum(min) >= ?)
+                             GROUP BY season HAVING count(*) >= ?)""", [MIN_PROFILE_MINUTES, MIN_PROFILES]).fetchone()
+    return row[0] or con.execute("SELECT max(season) FROM player_games").fetchone()[0]
 
 
 # ------------------------------------------------------------------ sections
@@ -137,7 +145,7 @@ def clusters(con, season: str) -> dict:
     from .features.roles import cluster, llm_label
     models = joblib.load(cluster.MODEL_PATH)
     # Fixed row order: t-SNE (and so the map) depends on it.
-    prof = llm_label.season_profiles(con, season, min_minutes=150).sort_values("player_id").reset_index(drop=True)
+    prof = llm_label.season_profiles(con, season, min_minutes=MIN_PROFILE_MINUTES).sort_values("player_id").reset_index(drop=True)
     team = dict(con.execute("SELECT player_id, arg_max(team_abbr, game_date) FROM player_games WHERE season = ? "
                             "GROUP BY 1", [season]).fetchall())
     names = llm_label.tag_names(con)
@@ -296,8 +304,8 @@ def today(con) -> dict:
 def decisions(con, run_id: str) -> list[dict]:
     """Every prop the agent priced in a run, with what it decided and why, in plain words.
 
-    One row per (game, player, stat): the side/book the policy would consider first
-    (best expected value). The reason is the first policy rule that row fails, in the
+    One row per (game, player, stat): the side/book that was bet, or else the one with the
+    best expected value. The reason is the first policy rule that row fails, in the
     order a reader would care about; rows with a paper bet are 'bet'.
     """
     from .agent.policy import Policy
@@ -321,11 +329,13 @@ def decisions(con, run_id: str) -> list[dict]:
     b = american_to_decimal(c["odds"]) - 1
     c["edge"] = c["model_p"] - c["market_p"]
     c["ev"] = c["model_p"] * b - (1 - c["model_p"])
-    best = c.sort_values("ev", ascending=False).drop_duplicates(["game_id", "player_id", "stat"])
-    bets = con.execute("SELECT game_id, player_id, stat, side, line, stake, odds_american, explanation, status "
+    bets = con.execute("SELECT game_id, player_id, stat, side, book, line, stake, odds_american, explanation, status "
                        "FROM paper_bets WHERE run_id = ?", [run_id]).df()
     bet_key = {(g, int(pl), s): r for g, pl, s, r in zip(bets["game_id"], bets["player_id"], bets["stat"],
                                                          bets.to_dict("records"))}
+    taken = set(zip(bets["game_id"], bets["player_id"].astype(int), bets["stat"], bets["side"], bets["book"], bets["line"]))
+    c["was_bet"] = [k in taken for k in zip(c["game_id"], c["player_id"].astype(int), c["stat"], c["side"], c["book"], c["line"])]
+    best = c.sort_values(["was_bet", "ev"], ascending=False).drop_duplicates(["game_id", "player_id", "stat"])
     out = []
     for r in best.itertuples():
         bet = bet_key.get((r.game_id, int(r.player_id), r.stat))
@@ -432,7 +442,7 @@ def export_all(con: duckdb.DuckDBPyConnection) -> dict:
     from .agent import bankroll
     meta = {"generated_at": datetime.now(timezone.utc).replace(tzinfo=None), "season": season,
             "bankroll": bankroll.balance(con), "open_exposure": bankroll.open_exposure(con),
-            "n_players": n_players, "last_run": (t["run"] or {}).get("run_id"),
+            "n_players": n_players, "bets_needed": config.EDGE_BAR["min_settled_bets"], "last_run": (t["run"] or {}).get("run_id"),
             "games_in_db": con.execute("SELECT count(*) FROM games WHERE game_status = 3").fetchall()[0][0],
             "player_games": con.execute("SELECT count(*) FROM player_games").fetchall()[0][0]}
     _write("meta.json", meta)

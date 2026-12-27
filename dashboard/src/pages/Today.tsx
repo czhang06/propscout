@@ -44,7 +44,7 @@ function Row({ d, open, onToggle }: { d: Decision; open: boolean; onToggle: () =
         <ProbBar model={d.model_p} market={d.market_p} side={d.side} />
         <div className="drow-verdict">
           {d.decision === "bet"
-            ? <span className="badge bet">Bet {fmt.n(d.stake, 1)}u</span>
+            ? <span className="badge bet">Bet{d.stake != null && ` ${fmt.n(d.stake, 1)}u`}</span>
             : <span className={`badge ${lean ? "lean" : ""}`}>{lean ? `Lean ${fmt.signedPct(d.edge, 0)}` : "Pass"}</span>}
           <span className="chev" aria-hidden>›</span>
         </div>

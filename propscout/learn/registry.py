@@ -113,10 +113,16 @@ def train_and_register(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, stat
 
 def set_champion(con: duckdb.DuckDBPyConnection, version: str, reason: str, evidence: dict | None = None) -> None:
     stat = con.execute("SELECT stat FROM model_registry WHERE version = ?", [version]).fetchone()[0]
-    con.execute("UPDATE model_registry SET status = 'retired' WHERE stat = ? AND status = 'champion'", [stat])
-    con.execute("UPDATE model_registry SET status = 'champion' WHERE version = ?", [version])
-    con.execute("INSERT INTO changelog VALUES (?, 'champion', ?, ?, ?)",
-                [_now(), version, reason, json.dumps(evidence or {})])
+    con.begin()  # all or nothing: a crash in between must not leave the stat without a champion
+    try:
+        con.execute("UPDATE model_registry SET status = 'retired' WHERE stat = ? AND status = 'champion'", [stat])
+        con.execute("UPDATE model_registry SET status = 'champion' WHERE version = ?", [version])
+        con.execute("INSERT INTO changelog VALUES (?, 'champion', ?, ?, ?)",
+                    [_now(), version, reason, json.dumps(evidence or {})])
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
 
 
 def champion(con: duckdb.DuckDBPyConnection, stat: str) -> tuple[str, object] | None:

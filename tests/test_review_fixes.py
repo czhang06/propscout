@@ -1,0 +1,231 @@
+"""Bugs found in the December 2026 code review: each test fails on the code before the fix."""
+import json
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+from test_agent import FACTS, FakeLLM
+from test_tick_and_nba import TIP, _games
+
+from propscout import config, db, export, public_demo, tick
+from propscout.agent import explain, graph
+from propscout.ingest import http, injuries, lines, nba
+from propscout.learn import anchor, loop, recalibrate, registry, retrain, retrospective
+
+MONDAY = datetime(2026, 12, 28, 10, 5)  # 05:05 ET
+
+
+# ------------------------------------------------------------------ public demo
+def test_public_demo_hides_prices_in_text_and_in_the_arithmetic():
+    bet = {"side": "under", "line": 2.5, "odds_american": 123, "ev": 0.0817, "stake": 11.4, "pnl": 14.02, "model_p": 0.485,
+           "status": "won", "explanation": "Under 2.5 at +123 (123 in all): 48.5% vs 44.8%; pace +10.5%, minutes -100%."}
+    out = public_demo.sanitize({"bets": [bet], "summary": {"staked": 1693.0, "pnl": -163.0}})
+    assert out["bets"][0] == {"side": "under", "line": 2.5, "model_p": 0.485, "status": "won", "explanation":
+                              "Under 2.5 at [price hidden] ([price hidden] in all): 48.5% vs 44.8%; pace +10.5%, minutes -100%."}
+    assert out["summary"] == {"staked": 1693.0, "pnl": -163.0}  # totals stay
+
+
+@pytest.mark.parametrize("text", ["2026-12-27T00:30:00", "pts-lgbm-20261214100512-ab12", "delta NLL -0.0012", "24-102 record"])
+def test_public_demo_leaves_other_text_alone(text):
+    assert public_demo.sanitize({"note": text}) == {"note": text}
+
+
+def test_public_ledger_has_one_row_a_day():
+    rows = [{"ts": "2026-12-01T10:00:00", "event": "start", "amount": 1000, "balance": 1000},
+            {"ts": "2026-12-02T10:00:00", "event": "settle", "amount": 18.18, "balance": 1018.18},
+            {"ts": "2026-12-02T10:00:01", "event": "settle", "amount": -20, "balance": 998.18}]
+    out = public_demo.sanitize({"ledger": rows})["ledger"]
+    assert [(r["balance"], r["amount"], r["settled"]) for r in out] == [(1000, 0, 0), (998.18, -1.82, 2)]
+
+
+# ------------------------------------------------------------------ explanations
+def test_a_failing_llm_never_breaks_a_run_and_is_logged(caplog):
+    def boom(**kw):
+        raise TypeError("no API key")
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=boom)))
+    assert explain.explain_all([FACTS], client=client)["b1"][1] == "template"
+    assert "no API key" in caplog.text
+
+
+def test_a_blank_explanation_gets_the_template_and_a_warning(caplog):
+    assert explain.explain_all([FACTS], client=FakeLLM("  "))["b1"][1] == "template"
+    assert "1 of 1 bets" in caplog.text
+
+
+# ------------------------------------------------------------------ tick
+@pytest.fixture
+def quiet_tick(monkeypatch):
+    """A tick with the network and side jobs stubbed. Returns the list of price fetches."""
+    fetched = []
+    monkeypatch.setattr(nba, "ingest_schedule", lambda *a, **k: 0)
+    monkeypatch.setattr(lines, "log_lines", lambda con, run_label="manual", **k: fetched.append(run_label) or 1)
+    monkeypatch.setattr(injuries, "ingest_for_cutoff", lambda *a, **k: None)
+    monkeypatch.setattr(tick, "_export", lambda con: None)
+    monkeypatch.setattr(tick, "_run_monitor", lambda con, now: None)
+    monkeypatch.setattr(tick, "_done", lambda con, kind, key, real=tick._done: kind in ("logs", "open") or real(con, kind, key))
+    return fetched
+
+
+def test_a_failed_pick_run_is_retried_once(con, monkeypatch, quiet_tick):
+    _games(con, TIP)
+    runs = []
+
+    def fail(*a, **k):
+        runs.append(1)
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(graph, "run_agent", fail)
+    for minutes in (70, 60, 50, 40):
+        tick.run_tick(con, TIP - timedelta(minutes=minutes))
+    assert len(runs) == 2 and quiet_tick == ["pick", "pick"]  # prices were still logged each time
+
+
+def test_a_pick_run_that_recovers_is_not_repeated(con, monkeypatch, quiet_tick):
+    _games(con, TIP)
+    runs = []
+
+    def flaky(*a, **k):
+        runs.append(1)
+        if len(runs) == 1:
+            raise RuntimeError("down")
+
+    monkeypatch.setattr(graph, "run_agent", flaky)
+    for minutes in (70, 60, 50):
+        tick.run_tick(con, TIP - timedelta(minutes=minutes))
+    assert len(runs) == 2
+
+
+def test_a_missed_pick_is_logged_once(con, quiet_tick, caplog):
+    _games(con, TIP)
+    tick.run_tick(con, TIP - timedelta(minutes=25))
+    tick.run_tick(con, TIP - timedelta(minutes=21))
+    assert caplog.text.count("no pick run") == 1
+
+
+def test_a_schedule_outage_does_not_cost_the_closing_line(con, monkeypatch, quiet_tick):
+    def down(*a, **k):
+        raise TimeoutError
+    _games(con, TIP)
+    monkeypatch.setattr(nba, "ingest_schedule", down)
+    tick.run_tick(con, TIP - timedelta(minutes=15))
+    assert quiet_tick == ["close"]
+
+
+# ------------------------------------------------------------------ weekly job
+@pytest.fixture
+def weekly(con, monkeypatch):
+    """Champions trained last Monday and a stubbed retrain. Returns (stats tried, stats that should fail)."""
+    tried, broken = [], set()
+
+    def champion(stat, at):
+        con.execute("UPDATE model_registry SET status = 'retired' WHERE stat = ?", [stat])
+        con.execute("INSERT INTO model_registry VALUES (?, ?, 'lgbm', '{}', ?, ?, 'x', 'champion', '{}')",
+                    [f"{stat}-{at}", stat, at.date(), at])
+
+    def challenge(con, feats, stat):
+        tried.append(stat)
+        if stat in broken:
+            raise RuntimeError("out of memory")
+        champion(stat, weekly_now[0])
+        return {"stat": stat, "decision": "refreshed", "version": "v"}
+
+    weekly_now = [MONDAY]
+    for s in registry.LINED_STATS:
+        champion(s, MONDAY - timedelta(days=7))
+    from propscout.features import pipeline
+    monkeypatch.setattr(pipeline, "build_features", lambda con: (pd.DataFrame(), {}))
+    monkeypatch.setattr(pipeline, "save_features", lambda *a: None)
+    monkeypatch.setattr(retrain, "challenge", challenge)
+    monkeypatch.setattr(recalibrate, "fit", lambda con, s: {"stat": s})
+    monkeypatch.setattr(anchor, "fit", lambda con: {})
+    monkeypatch.setattr(retrospective, "run", lambda con: {})
+
+    def night(days):
+        weekly_now[0] = MONDAY + timedelta(days=days)
+        tried.clear()
+        return loop.nightly(con, weekly_now[0]), list(tried)
+
+    return night, broken
+
+
+def test_one_failed_stat_neither_stops_the_others_nor_waits_a_week(weekly):
+    night, broken = weekly
+    broken.add("reb")
+    out, tried = night(0)
+    assert tried == ["pts", "reb", "ast", "pra"] and "anchored" in out
+    assert night(0)[1] == []          # one try a day
+    assert night(1)[1] == ["reb"]
+    broken.clear()
+    assert night(2)[1] == ["reb"]
+    assert night(3)[1] == [] and night(6)[1] == []
+    assert night(7)[1] == ["pts", "reb", "ast", "pra"]
+
+
+def test_steps_after_the_refits_run_the_next_night_if_the_job_died_before_them(con, weekly, monkeypatch):
+    night, _ = weekly
+
+    def killed(con, s):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(recalibrate, "fit", killed)
+    with pytest.raises(KeyboardInterrupt):
+        night(0)
+    monkeypatch.setattr(recalibrate, "fit", lambda con, s: {"stat": s})
+    assert "anchored" not in night(0)[0]
+    out, tried = night(1)
+    assert "anchored" in out and tried == []
+    assert "anchored" not in night(2)[0]
+
+
+# ------------------------------------------------------------------ loading
+def test_empty_box_scores_are_not_cached_and_do_not_block_later_games(con, monkeypatch, tmp_path):
+    monkeypatch.setattr(nba, "CACHE", http.DiskCache(tmp_path))
+    monkeypatch.setattr(nba, "NBA_LIMITER", SimpleNamespace(wait=lambda: None))
+    asked = []
+
+    def box(game_id, timeout):
+        asked.append(game_id)
+        team = {"players": [{"personId": 1, "position": "G", "comment": ""}]}
+        return SimpleNamespace(get_dict=lambda: {"boxScoreTraditional": {"homeTeam": team} if game_id == "g4" else None})
+
+    monkeypatch.setattr(nba.boxscoretraditionalv3, "BoxScoreTraditionalV3", box)
+    for i in range(5):
+        con.execute("INSERT INTO player_games (game_id, player_id, season, game_date) VALUES (?, 1, '2026-27', '2026-12-01')", [f"g{i}"])
+    assert nba.ingest_starters(con, "2026-27") == 1
+    asked.clear()
+    nba.ingest_starters(con, "2026-27")
+    assert asked == ["g0", "g1", "g2", "g3"]
+
+
+def test_repeating_price_pages_stop(monkeypatch):
+    src = lines.SharpAPISource(api_key="x")
+    monkeypatch.setattr(src, "_get", lambda params: {"data": [1], "pagination": {"has_more": True, "next_cursor": "same"}})
+    assert len(src.fetch(["player_points"])) == 2
+
+
+# ------------------------------------------------------------------ dashboard export
+def test_the_dashboard_keeps_last_season_until_enough_players_qualify(con):
+    def add(season, n, minutes):
+        db.upsert(con, "player_games", pd.DataFrame([{"game_id": f"{season}-{i}", "player_id": i, "season": season,
+                  "game_date": "2027-10-20", "min": minutes} for i in range(n)]))
+    add("2026-27", 60, 200)
+    add("2027-28", 60, 30)
+    assert export._current_season(con) == "2026-27"
+    con.execute("UPDATE player_games SET min = 200")
+    assert export._current_season(con) == "2027-28"
+
+
+def test_a_bet_is_shown_with_its_own_book_line_and_edge(con, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    d = tmp_path / "agent" / "r"
+    d.mkdir(parents=True)
+    base = {"game_id": "g", "player_id": 7, "player_name": "P", "stat": "reb", "tip_utc": TIP, "over_american": -110,
+            "under_american": -110, "model_mean": 5.0, "min_ewm4": 32.0, "own_status_code": 0, "report_ok": 1, "p_over_fair": 0.45}
+    pd.DataFrame([{**base, "book": "fd", "line": 3.5, "p_over_model": 0.57},
+                  {**base, "book": "dk", "line": 2.5, "p_over_model": 0.99}]).to_parquet(d / "predictions.parquet")
+    row = dict.fromkeys(con.execute("SELECT * FROM paper_bets LIMIT 0").df().columns)
+    row.update(bet_id="b", run_id="r", dry_run=False, game_id="g", player_id=7, stat="reb", side="over", book="fd", line=3.5,
+               odds_american=-110, stake=10.0, status="open")
+    db.upsert(con, "paper_bets", pd.DataFrame([row]))
+    [r] = export.decisions(con, "r")
+    assert (r["decision"], r["book"], r["line"], r["model_p"]) == ("bet", "fd", 3.5, 0.57)

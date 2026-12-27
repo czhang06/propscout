@@ -24,6 +24,9 @@ UTC = ZoneInfo("UTC")
 
 # Features for a game are computed as of tip-off minus this many minutes.
 CUTOFF_MINUTES = 60
+# A pick run normally starts just before the cutoff. If a slow tick or a failed run used up that
+# window, it may still start until this long before tip-off (fetching every price takes up to 25 minutes).
+PICK_LATEST_MINUTES = 30
 # Snapshot taken this close to tip-off is treated as the closing line.
 CLOSE_MINUTES = 10
 

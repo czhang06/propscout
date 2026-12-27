@@ -92,7 +92,11 @@ def test_json_shape_and_values(world, tmp_path, monkeypatch):
     assert [(w["bets"], w["n_clv"]) for w in d["bets"]["weeks"]] == [(2, 1), (1, 1)]
     assert d["bets"]["open"] == 1 and d["bets"]["clv"]["n"] == 2 and d["bets"]["clv"]["lo"] is None  # two dates: no interval
     assert [v["kind"] for v in d["versions"]] == ["initial", "refit"]
-    assert public_demo.sanitize(d) == d  # nothing on this page needs hiding
+    public = public_demo.sanitize(d)  # only the stake of a one-bet day is hidden: it gives the price away
+    for x in (*d["bets"]["days"], *d["bets"]["weeks"]):
+        if x["bets"] == 1:
+            del x["staked"]
+    assert public == d
 
 
 def test_monitor_table_replaces_the_fallback_and_keeps_sources_apart(world):

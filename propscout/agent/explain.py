@@ -23,6 +23,7 @@ from ..models.regression import design_columns
 log = logging.getLogger(__name__)
 
 MODEL = "claude-sonnet-5-5"
+TIMEOUT_S = 90.0  # per try; the tick is waiting, and a template is always available
 ADJUSTMENT_GROUPS = ("minutes", "context", "pace", "opponent", "opp_by_role", "injuries", "comparables")
 LABELS = {
     "tm_out_min": "rotation minutes of teammates listed out", "exp_usg_boost": "his usage response to absences",
@@ -109,7 +110,7 @@ def facts_for(bet: pd.Series, feat_row: pd.DataFrame, glm, out_teammates: list[s
     f = {
         "bet_id": bet["bet_id"], "player": bet["player_name"], "team": bet["team_abbr"], "opponent": bet["opp_abbr"],
         "stat": name, "side": side, "line": line, "bet_wins_if": wins_if(side, line, name),
-        "odds": int(bet["odds_american"]), "model_expected": round(float(bet["model_mean"]), 1),
+        "model_expected": round(float(bet["model_mean"]), 1),
         "model_prob_pct": round(100 * float(bet["model_p"]), 1), "market_prob_pct": round(100 * float(bet["market_p"]), 1),
         "edge_pct": round(100 * float(bet["edge"]), 1),
         "recent_avg_weighted": round(float(feat_row[f"{stat}_ewm12"].iloc[0]), 1),
@@ -181,12 +182,12 @@ def _schema() -> dict:
 
 
 def explain_all(facts: list[dict], client: anthropic.Anthropic | None = None) -> dict[str, tuple[str, str]]:
-    """{bet_id: (text, source)} with source 'llm' or 'template'."""
+    """{bet_id: (text, source)} with source 'llm' or 'template'. Never raises: the bets are already placed."""
     out = {f["bet_id"]: (template(f), "template") for f in facts}
     if not facts:
         return out
     try:
-        client = client or anthropic.Anthropic()
+        client = client or anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=1)
         resp = client.beta.messages.create(
             model=MODEL, max_tokens=16000,
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
@@ -198,19 +199,20 @@ def explain_all(facts: list[dict], client: anthropic.Anthropic | None = None) ->
             log.warning("explanations not usable (stop_reason=%s); using templates", resp.stop_reason)
             return out
         data = json.loads(next(b.text for b in resp.content if b.type == "text"))
-    except (anthropic.APIError, StopIteration, json.JSONDecodeError) as e:
-        log.warning("explanation call failed (%s); using templates", e)
+        texts = {e["bet_id"]: e["text"].strip() for e in data["explanations"]}
+    except Exception as e:  # no API key, an outage, a malformed reply
+        log.warning("explanation call failed (%s: %s); using templates", type(e).__name__, e)
         return out
     by_id = {f["bet_id"]: f for f in facts}
-    missing = set(by_id) - {e.get("bet_id") for e in data.get("explanations", [])}
+    missing = {b for b in by_id if not texts.get(b)}
     if missing:
         log.warning("no explanation returned for %d of %d bets; using templates", len(missing), len(facts))
-    for e in data.get("explanations", []):
-        f = by_id.get(e.get("bet_id"))
-        if f is None:
+    for bet_id, text in texts.items():
+        f = by_id.get(bet_id)
+        if f is None or not text:
             continue
-        if numbers_ok(e["text"], f):
-            out[f["bet_id"]] = (e["text"].strip(), "llm")
+        if numbers_ok(text, f):
+            out[f["bet_id"]] = (text, "llm")
         else:
             log.warning("explanation for %s used a number not in its facts; using template", f["bet_id"])
     return out

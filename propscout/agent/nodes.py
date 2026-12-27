@@ -87,7 +87,10 @@ def load_slate(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     ctx = runtime.context
     from ..ingest import nba
     if ctx.fetch:
-        nba.ingest_schedule(ctx.con, config.season_for(date.fromisoformat(state["slate_date"])))
+        try:
+            nba.ingest_schedule(ctx.con, config.season_for(date.fromisoformat(state["slate_date"])))
+        except Exception:
+            log.exception("schedule refresh failed; using the stored games")
     now = _now(state)
     q = "SELECT game_id, tip_utc FROM games WHERE game_date = ? AND tip_utc > ?"
     params: list = [state["slate_date"], now]

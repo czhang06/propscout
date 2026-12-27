@@ -87,6 +87,7 @@ export default function Overview() {
   const s = bets?.summary;
   const rows = models?.main?.results ?? [];
   const lgbm = (stat: string) => rows.find((r) => r.model === "lgbm_nb" && r.stat === stat && r.metric === "delta_nll");
+  const needed = meta.bets_needed ?? 400;
   const wins = ["pts", "pra", "reb", "ast", "fg3m", "stl", "blk"].filter((st) => (lgbm(st)?.ci_hi ?? 1) < 0).length;
 
   return (
@@ -99,10 +100,10 @@ export default function Overview() {
         <Tile label="Settled paper bets" value={s?.bets ?? 0}
               sub={<>
                 {/* Goal-gradient: how close the record is to telling anything about returns */}
-                <div className="goal" role="progressbar" aria-label="Settled bets toward the 300 needed to judge returns" aria-valuemin={0} aria-valuemax={300} aria-valuenow={s?.bets ?? 0}>
-                  <span style={{ width: `${Math.min(100, ((s?.bets ?? 0) / 300) * 100)}%` }} />
+                <div className="goal" role="progressbar" aria-label={`Settled bets toward the ${needed} needed to judge returns`} aria-valuemin={0} aria-valuemax={needed} aria-valuenow={s?.bets ?? 0}>
+                  <span style={{ width: `${Math.min(100, ((s?.bets ?? 0) / needed) * 100)}%` }} />
                 </div>
-                {s?.roi != null ? `ROI ${fmt.signedPct(s.roi)} · ` : ""}{Math.max(0, 300 - (s?.bets ?? 0))} more until returns mean much
+                {s?.roi != null ? `ROI ${fmt.signedPct(s.roi)} · ` : ""}{Math.max(0, needed - (s?.bets ?? 0))} more until returns mean much
               </>} />
         <Tile label="Average closing-line value" value={s?.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"}
               sub="how far the market moved toward our side after we bet (the best early sign of a real edge)" />

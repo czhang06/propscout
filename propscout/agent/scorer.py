@@ -74,8 +74,11 @@ def summary(con: duckdb.DuckDBPyConnection, dry: bool = False) -> dict:
     s = con.execute("""
         SELECT count(*) AS bets, sum((status = 'won')::INT) AS won, sum((status = 'lost')::INT) AS lost,
                sum(stake) FILTER (WHERE status IN ('won', 'lost')) AS staked, sum(pnl) AS pnl,
-               avg(clv_p) AS avg_clv_p, count(clv_p) AS clv_n, avg(line_move) AS avg_line_move,
-               avg((clv_p > 0)::INT) AS beat_close_rate  -- same bets as avg_clv_p
+               -- a void bet was never in play: leave it out, as agent/record.py does
+               avg(clv_p) FILTER (WHERE status <> 'void') AS avg_clv_p,
+               count(clv_p) FILTER (WHERE status <> 'void') AS clv_n,
+               avg(line_move) FILTER (WHERE status <> 'void') AS avg_line_move,
+               avg((clv_p > 0)::INT) FILTER (WHERE status <> 'void') AS beat_close_rate  -- same bets as avg_clv_p
         FROM paper_bets WHERE status <> 'open' AND dry_run = ?""", [dry]).df().iloc[0].to_dict()
     s["roi"] = (s["pnl"] / s["staked"]) if s.get("staked") else None
     return s
@@ -103,7 +106,7 @@ def summary_by_policy(con: duckdb.DuckDBPyConnection) -> list[dict]:
             boots = per["p"].to_numpy()[idx].sum(1) / per["s"].to_numpy()[idx].sum(1)
             row.update(roi=row["pnl"] / row["staked"], roi_lo=float(np.quantile(boots, .025)),
                        roi_hi=float(np.quantile(boots, .975)))
-        clv = g[g["clv_p"].notna()]
+        clv = g[g["clv_p"].notna() & (g["status"] != "void")]
         if len(clv):
             m, lo, hi = harness.bootstrap_mean(clv["clv_p"].to_numpy(), clv["game_date"].to_numpy())
             row.update(clv=m, clv_lo=lo, clv_hi=hi)

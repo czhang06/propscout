@@ -63,12 +63,17 @@ class SharpAPISource:
         rows: list[dict] = []
         for market in markets:
             params = {"sport": "basketball", "league": "NBA", "market": market}
+            seen: set[str] = set()
             while True:
                 d = self._get(params)
                 rows.extend(d.get("data", []))
                 pg = d.get("pagination") or {}
                 if not pg.get("has_more") or not pg.get("next_cursor"):
                     break
+                if pg["next_cursor"] in seen:  # would loop until the job is killed
+                    log.warning("%s: %s pages repeat; stopping at %d", self.name, market, len(seen) + 1)
+                    break
+                seen.add(pg["next_cursor"])
                 params = {**params, "cursor": pg["next_cursor"]}
         return rows
 
