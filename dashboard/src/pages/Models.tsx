@@ -56,7 +56,7 @@ export default function Models() {
 
   return (
     <Page title="Models"
-          lede="Every model is scored the same way: refit month by month from October 2022 on earlier data only, then scored on
+          lede="Every model is scored the same way: tested month by month from October 2022, trained on earlier data only, and scored on
             players projected for 20+ minutes. Intervals are 95% bootstrap CIs (the wider of game-date and player clustering).">
       <div className="chips" style={{ marginBottom: 16 }}>
         {STATS.map((s) => <button key={s} className={`chip ${stat === s ? "on" : ""}`} aria-pressed={stat === s} onClick={() => setStat(s)}>{STAT_NAME[s]}</button>)}
