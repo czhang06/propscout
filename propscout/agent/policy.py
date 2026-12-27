@@ -3,7 +3,8 @@
 PAPER BETS ONLY. Nothing here places a real wager; stakes are units of a virtual
 bankroll so the model's edge can be measured honestly (ROI, CLV) at real logged
 prices. A bet needs a clear edge over the no-vig market, positive expected value
-at the offered odds, and a sane situation (rotation player, not listed doubtful).
+at the offered odds, and a sane situation (rotation player, not listed
+questionable or worse).
 Stakes are fractional Kelly with per-bet and per-day caps.
 """
 from __future__ import annotations

@@ -2,7 +2,8 @@
 
     every night  : scorer.settle
     weekly (Mon) : rebuild features -> champion/challenger retrain per stat
-                   -> recalibration check -> LLM retrospective (hypotheses only)
+                   -> recalibration check -> market-anchored layer refit
+                   -> LLM retrospective (hypotheses only)
 
 Each stat is checked on its own, so one that failed or was cut off on Monday is retried on the
 following nights, at most one try a day; the stats already refitted are left alone.

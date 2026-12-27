@@ -142,7 +142,7 @@ CREATE TABLE IF NOT EXISTS paper_bets (
     close_line DOUBLE, close_odds_american INTEGER, close_market_p DOUBLE, clv_p DOUBLE, line_move DOUBLE
 );
 -- How each settled bet compares with the price on offer and the closing price (agent/clv.py).
--- orig_* = what paper_bets held before the first recompute.
+-- orig_* = what paper_bets held before clv.store first recomputed it.
 CREATE TABLE IF NOT EXISTS bet_clv (
     bet_id VARCHAR PRIMARY KEY, orig_close_line DOUBLE, orig_clv_p DOUBLE,
     offer_line DOUBLE, offer_odds_american INTEGER, offer_market_p DOUBLE, offer_seen_at TIMESTAMP,
@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS hypotheses (
     tested_at TIMESTAMP, result VARCHAR
 );
 
--- Weekly monitoring (monitor/): one row per week x stat x model x metric. Append-only by key.
+-- Weekly monitoring (monitor/): one row per week x stat x model x metric. Rescoring a week replaces its rows.
 CREATE TABLE IF NOT EXISTS monitor_metrics (
     week_start DATE, stat VARCHAR, model_version VARCHAR,
     source VARCHAR,          -- 'live' or 'backfill'

@@ -29,7 +29,7 @@ CHALLENGERS = [
     ("lgbm", {}),                                   # comparables back in, in case they start to help
     ("glm", {}),
 ]
-# LightGBM + PyTorch MLP on the champion's features. Tried only when config.ensemble_challenger() is on.
+# LightGBM + PyTorch MLP, comparables out, archetype in. Tried only when config.ensemble_challenger() is on.
 ENSEMBLE_CHALLENGER = (registry.ENSEMBLE, {"exclude_groups": ["comparables"]})
 HOLDOUT_WEEKS = 8
 

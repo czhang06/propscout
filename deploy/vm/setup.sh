@@ -17,7 +17,7 @@
 #   sudo bash setup.sh demo <owner/repo>         first push, then publish every 30 minutes
 #   sudo bash setup.sh demo-now                  newest image, rebuild the Performance data, publish
 #
-# deploy/vm/migrate.ps1 runs all of this from the Windows PC.
+# deploy/vm/migrate.ps1 runs check and install from the Windows PC.
 set -euo pipefail
 
 IMAGE="${PROPSCOUT_IMAGE:-ghcr.io/czhang06/propscout:latest}"
@@ -132,7 +132,7 @@ EOF
 Description=Daily PropScout image update
 
 [Timer]
-# 15:30 UTC = 10:30 ET: after the 05:00 ET nightly run, before the first pick windows.
+# 15:30 UTC = 10:30 ET (11:30 in daylight time): after the 05:00 ET nightly run, before the first pick windows.
 # A tick already running keeps its old image until it exits.
 OnCalendar=*-*-* 15:30:00 UTC
 Persistent=true

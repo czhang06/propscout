@@ -238,7 +238,7 @@ def cmd_eval(args) -> None:
         print(f"{stat} {model}: {sec:.0f}")
     m = harness.market_eval(con, feats, models)
     print("\n== vs market (settled logged lines) ==")
-    print(m.round(4).to_string(index=False) if not m.empty else "no settled lines yet - starts after Friday's games")
+    print(m.round(4).to_string(index=False) if not m.empty else "no settled lines yet")
     print(f"\nrun {res.run_id} saved ({len(res.rows):,} scored rows, {time.time() - t:.0f}s)")
 
 

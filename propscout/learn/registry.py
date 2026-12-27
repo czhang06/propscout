@@ -28,8 +28,9 @@ MODEL_DIR = config.DATA_DIR / "models"
 LINED_STATS = ("pts", "reb", "ast", "pra")  # the markets SharpAPI logs
 # Default champion config. Phase 4 ablations: dropping comparables from LightGBM had no
 # clear effect on pts/pra/ast and improved reb, so the champion leaves them out.
-# "archetype" stays out: its ablation (run 20261127-053258-82a440) showed no clear effect on any
-# stat. The weekly challenge keeps trying it on recent games.
+# "archetype" is out too: its ablation (run 20261127-053258-82a440) showed no clear effect on any
+# stat. This is used only to bootstrap a stat's first champion. Weekly refits keep the config in the
+# champion's registry row, so a champion from before this change still has archetype features.
 CHAMPION_CONFIG = {"exclude_groups": ["comparables", "archetype"]}
 
 # LightGBM + PyTorch MLP, their distributions averaged 50/50 (models/ensemble.py).

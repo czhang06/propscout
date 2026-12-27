@@ -118,8 +118,8 @@ export default function Overview() {
         <div className="card">
           <h2>How it works</h2>
           <ol className="explain" style={{ paddingLeft: 18, margin: 0, lineHeight: 1.8 }}>
-            <li>Ingest box scores, schedules, official injury reports and prop lines every 10 minutes.</li>
-            <li>Build 240 features as of 60 minutes before tip-off; leakage tests rebuild past dates to prove it.</li>
+            <li>Ingest box scores, schedules, official injury reports and prop lines; a job checks every 10 minutes what is due.</li>
+            <li>Build 259 features as of 60 minutes before tip-off; leakage tests rebuild past dates to prove it.</li>
             <li>Predict each stat as a full distribution (LightGBM mean + variance → negative binomial).</li>
             <li>Bet on paper only when the model beats the no-vig market by 4–15% with an injury report in force.</li>
             <li>Claude explains each bet using only numbers the code computed; a checker rejects anything else.</li>

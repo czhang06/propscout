@@ -79,6 +79,6 @@ def publish(out: Path, src: Path | None = None) -> int:
         dest.write_text(json.dumps(sanitize(json.loads(f.read_text(encoding="utf-8"))), separators=(",", ":")),
                         encoding="utf-8")
         n += 1
-    shutil.rmtree(out, ignore_errors=True)  # swap in whole, so players who left the export disappear too
+    shutil.rmtree(out, ignore_errors=True)  # swap in whole; a player page stays as long as the export folder keeps it
     tmp.rename(out)
     return n
