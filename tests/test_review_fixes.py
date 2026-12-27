@@ -34,10 +34,18 @@ def test_public_demo_hides_prices_in_text_and_in_the_arithmetic():
 def test_public_totals_of_one_or_two_bets_are_hidden():
     small = {"won": 1, "lost": 0, "bets": 2, "staked": 11.4, "pnl": 14.02, "roi": 1.23}
     assert public_demo.sanitize({"by_policy": [small]})["by_policy"][0]["roi"] is None
-    day = lambda n, pnl: {"game_date": f"2026-12-0{n}", "bets": 1, "won": 1, "lost": 0, "staked": 10.0, "pnl": pnl, "units": pnl}
-    assert public_demo.sanitize({"days": [day(1, 9.0), day(2, 8.0)]})["days"] == []
-    [joined] = public_demo.sanitize({"days": [day(1, 9.0), day(2, 8.0), day(3, 7.0)]})["days"]
-    assert (joined["game_date"], joined["bets"], joined["pnl"]) == ("2026-12-03", 3, 24)
+    day = lambda n, won, lost, pnl: {"game_date": f"2026-12-0{n}", "bets": won + lost, "won": won, "lost": lost,
+                                     "staked": 40.0, "pnl": pnl, "units": pnl}
+    assert public_demo.sanitize({"days": [day(1, 1, 3, -20.0)]})["days"] == []  # -20 + 3 stakes = the one win
+    [joined] = public_demo.sanitize({"days": [day(1, 1, 3, -20.0), day(2, 2, 2, 5.0)]})["days"]
+    assert (joined["game_date"], joined["bets"], joined["pnl"]) == ("2026-12-02", 8, -15)
+
+
+def test_public_averages_of_one_or_two_props_are_hidden():
+    bins = {"bins": {"model": [{"n": 1, "mean_pred": .5829}], "market": [{"n": 1, "mean_pred": .5829}, {"n": 9, "mean_pred": .5129}]}}
+    out = public_demo.sanitize(bins)["bins"]
+    assert out == {"model": [{"n": 1, "mean_pred": .5829}], "market": [{"n": 9, "mean_pred": .51}]}
+    assert public_demo.sanitize({"clv": .0123, "n_clv": 1})["clv"] is None
 
 
 def test_public_text_keeps_rates_when_the_price_is_100():
@@ -51,13 +59,14 @@ def test_public_demo_leaves_other_text_alone(text):
 
 
 def test_public_ledger_joins_days_with_few_bets():
-    rows = [{"ts": "2026-12-01T10:00:00", "event": "start", "amount": 1000, "balance": 1000},
-            {"ts": "2026-12-02T10:00:00", "event": "settle", "amount": 18.18, "balance": 1018.18},
-            {"ts": "2026-12-02T10:00:01", "event": "settle", "amount": -20, "balance": 998.18},
-            {"ts": "2026-12-03T10:00:00", "event": "settle", "amount": -10, "balance": 988.18},
-            {"ts": "2026-12-04T10:00:00", "event": "settle", "amount": 5, "balance": 993.18}]
+    rows, balance = [{"ts": "2026-12-01T10:00:00", "event": "start", "amount": 1000, "balance": 1000}], 1000
+    for day, amounts in ((2, [18.2, -20, -20]), (3, [9.1, 8.3, -10]), (4, [5.5])):
+        for a in amounts:
+            balance += a
+            rows.append({"ts": f"2026-12-0{day}T10:00:00", "event": "settle", "amount": a, "balance": balance})
     out = public_demo.sanitize({"ledger": rows})["ledger"]
-    assert [(r["balance"], r["amount"], r["settled"]) for r in out] == [(1000, 1000, 0), (988, -12, 3)]
+    assert [(r["ts"][:10], r["amount"], r["balance"], r["settled"]) for r in out] == [
+        ("2026-12-01", 1000, 1000, 0), ("2026-12-03", -14, 986, 6)]  # the 4th waits
 
 
 # ------------------------------------------------------------------ explanations
@@ -300,23 +309,27 @@ def test_today_keeps_earlier_bets_of_the_slate(con, monkeypatch):
     con.execute("INSERT INTO agent_runs (run_id, run_type, slate_date, started_at) VALUES "
                 "('a', 'pick', '2026-12-19', '2026-12-19 22:00'), ('b', 'pick', '2026-12-19', '2026-12-20 00:00'), "
                 "('old', 'pick', '2026-12-18', '2026-12-18 22:00'), ('d', 'dry', '2026-12-19', '2026-12-19 12:00')")
-    row = lambda player, decision, edge: {"tip_utc": TIP, "game_id": "g", "player_id": player, "stat": "pts",
-                                          "decision": decision, "edge": edge}
-    by_run = {"a": [row(1, "bet", .1), row(2, "pass", .1)], "b": [row(1, "pass", .2), row(2, "pass", .3)]}
+    row = lambda player, decision, edge, late=False: {"tip_utc": TIP, "game_id": "g", "player_id": player, "stat": "pts",
+                                          "decision": decision, "edge": edge, "late": late}
+    by_run = {"a": [row(1, "bet", .1), row(2, "pass", .1), row(3, "pass", .1)],
+              "b": [row(1, "pass", .2), row(2, "pass", .3), row(3, "pass", .4, late=True)]}
     monkeypatch.setattr(export, "decisions", lambda con, run_id: by_run[run_id])
     latest = con.execute("SELECT * FROM agent_runs WHERE run_id = 'b'").df().iloc[0]
     assert [(d["player_id"], d["decision"], d["edge"]) for d in export.slate_decisions(con, latest)] == [
-        (1, "bet", .1), (2, "pass", .3)]
+        (1, "bet", .1), (2, "pass", .3), (3, "pass", .1)]
 
 
 def test_start_time_comes_from_the_schedule_when_the_api_omits_it(con):
     from propscout.ingest import lines
     _games(con, TIP)
     home, away = con.execute("SELECT home_abbr, away_abbr FROM games").fetchone()
-    df = pd.DataFrame([{"event_id": e, "start_utc": None, "home_abbr": h, "away_abbr": away,
-                        "seen_at": TIP - timedelta(hours=2)} for e, h in (("e1", home), ("e2", "XXX"))])
+    con.execute("INSERT INTO games (game_id, home_abbr, away_abbr, tip_utc) VALUES ('later', ?, ?, ?)",
+                [home, away, TIP + timedelta(days=2)])
+    df = pd.DataFrame([{"event_id": e, "start_utc": None, "home_abbr": h, "away_abbr": away, "seen_at": TIP + timedelta(minutes=m)}
+                       for e, h, m in (("e1", home, -120), ("e2", "XXX", -120), ("e3", home, 10))])
     out = lines._fill_start(con, df)["start_utc"]
     assert out[0] == TIP and pd.isna(out[1])
+    assert out[2] == TIP  # seen during the game: not the teams' next meeting
 
 
 def test_sportsbook_nicknames_match_the_box_score():

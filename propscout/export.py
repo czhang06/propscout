@@ -303,7 +303,7 @@ def today(con) -> dict:
 
 def slate_decisions(con, run) -> list[dict]:
     """Decisions of every run on the latest run's slate: the newest one for each prop, except
-    that a bet stays (each run only prices the next games, and the first ones often use up the
+    that a bet stays and a run too late to bet doesn't replace one in time (each run only prices the next games, and the first ones often use up the
     day's stake cap)."""
     same = "= 'dry'" if run["run_type"] == "dry" else "<> 'dry'"
     ids = con.execute(f"SELECT run_id FROM agent_runs WHERE slate_date = ? AND run_type {same} ORDER BY started_at",
@@ -312,7 +312,8 @@ def slate_decisions(con, run) -> list[dict]:
     for (run_id,) in ids:
         for d in decisions(con, run_id):
             key = (d["game_id"], d["player_id"], d["stat"])
-            if d["decision"] == "bet" or props.get(key, {}).get("decision") != "bet":
+            old = props.get(key)
+            if old is None or d["decision"] == "bet" or (old["decision"] != "bet" and (old["late"] or not d["late"])):
                 props[key] = d
     return _in_order(list(props.values()))
 
@@ -399,6 +400,7 @@ def decisions(con, run_id: str) -> list[dict]:
             decision, reasons = "pass", ["Passed the rules but the daily stake cap or an earlier bet came first."]
         reason = reasons[0]
         out.append({
+            "late": bet_after is not None and r.tip_utc <= bet_after,
             "game_id": r.game_id, "tip_utc": r.tip_utc, "home": getattr(r, "home_abbr", None),
             "away": getattr(r, "away_abbr", None), "player_id": int(r.player_id), "player_name": r.player_name,
             "team": getattr(r, "team_abbr", None), "stat": r.stat, "line": float(r.line), "book": r.book,

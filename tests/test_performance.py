@@ -93,7 +93,7 @@ def test_json_shape_and_values(world, tmp_path, monkeypatch):
     assert d["bets"]["open"] == 1 and d["bets"]["clv"]["n"] == 2 and d["bets"]["clv"]["lo"] is None  # two dates: no interval
     assert [v["kind"] for v in d["versions"]] == ["initial", "refit"]
     public = public_demo.sanitize(d)
-    assert [(x["bets"], x["pnl"]) for x in public["bets"]["days"]] == [(3, -6)]  # one-bet days are joined
+    assert [(x["bets"], x["pnl"]) for x in public["bets"]["days"]] == []  # too few wins and losses to publish
     assert [w["pnl"] for w in public["bets"]["weeks"]] == [None, None]
     assert {k: v for k, v in public.items() if k != "bets"} == {k: v for k, v in d.items() if k != "bets"}
 

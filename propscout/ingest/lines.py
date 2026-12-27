@@ -6,7 +6,7 @@ derived later (views prop_open / prop_close), never overwritten.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Protocol
 
 import duckdb
@@ -129,7 +129,8 @@ def pair_selections(raw: list[dict], source: str, seen_at: datetime) -> pd.DataF
 
 def _fill_start(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame:
     """Start times from our own schedule for rows that came without one: the next meeting of the
-    two teams (SharpAPI announced it will drop event_start_time from odds rows on 2027-01-20)."""
+    two teams, or one that began in the last 4 hours (SharpAPI announced it will
+    drop event_start_time from odds rows on 2027-01-20)."""
     missing = df["start_utc"].isna()
     if not missing.any():
         return df
@@ -138,7 +139,7 @@ def _fill_start(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFram
     for i, r in df[missing].drop_duplicates("event_id").iterrows():
         teams = [ABBR_ALIASES.get(t, t) for t in (r["home_abbr"], r["away_abbr"])]
         tip = con.execute("SELECT min(tip_utc) FROM games WHERE home_abbr = ? AND away_abbr = ? AND tip_utc > ?",
-                          [*teams, r["seen_at"]]).fetchone()[0]
+                          [*teams, r["seen_at"] - timedelta(hours=4)]).fetchone()[0]
         df.loc[missing & (df["event_id"] == r["event_id"]), "start_utc"] = tip
     left = df.loc[df["start_utc"].isna(), "event_id"].nunique()
     if left:

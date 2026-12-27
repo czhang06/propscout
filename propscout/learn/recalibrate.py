@@ -58,7 +58,8 @@ def fit(con: duckdb.DuckDBPyConnection, stat: str, min_rows: int = MIN_ROWS) -> 
     raw = metrics.binary_logloss(new["p_raw"], new["went_over"])
     cal = metrics.binary_logloss(iso.predict(new["p_raw"]), new["went_over"])
     m, lo, hi = harness.bootstrap_mean(cal - raw, new["game_date"].to_numpy())
-    evidence = {"n_fit": len(old), "n_test": len(new), "delta_logloss": m, "ci": [lo, hi]}
+    evidence = {"n_fit": len(old), "n_test": len(new), "n_test_dates": int(new["game_date"].nunique()),
+                "delta_logloss": m, "ci": [lo, hi]}
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if hi >= 0:
         retired = con.execute("UPDATE model_registry SET status = 'retired' WHERE stat = ? AND model_type = 'calibrator' "
@@ -81,6 +82,10 @@ def fit(con: duckdb.DuckDBPyConnection, stat: str, min_rows: int = MIN_ROWS) -> 
 
 
 def active(con: duckdb.DuckDBPyConnection, stat: str):
-    row = con.execute("""SELECT path FROM model_registry WHERE stat = ? AND model_type = 'calibrator'
+    """The active calibrator, or None. One accepted on fewer than MIN_TEST_DATES dates isn't applied
+    (the rule was added on 2026-12-27; those activated before it had four)."""
+    row = con.execute("""SELECT path, metrics FROM model_registry WHERE stat = ? AND model_type = 'calibrator'
                          AND status = 'active' ORDER BY trained_at DESC LIMIT 1""", [stat]).fetchone()
-    return joblib.load(registry.model_file(row[0])) if row else None
+    if row is None or json.loads(row[1] or "{}").get("n_test_dates", 0) < MIN_TEST_DATES:
+        return None
+    return joblib.load(registry.model_file(row[0]))

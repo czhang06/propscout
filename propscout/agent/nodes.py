@@ -199,7 +199,10 @@ def place_bets(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     if state["run_type"] == "pick" and not preds.empty:
         # Past the cutoff the market may know injury news that the features, frozen at the cutoff, don't.
         # Those edges would be false, so a late game is priced for the record but not bet.
-        preds = preds[preds["tip_utc"] > _now(state) + timedelta(minutes=config.CUTOFF_MINUTES)]
+        on_time = preds["tip_utc"] > _now(state) + timedelta(minutes=config.CUTOFF_MINUTES)
+        if not on_time.all():
+            log.warning("pick run started too late to bet on %d games", preds.loc[~on_time, "game_id"].nunique())
+        preds = preds[on_time]
     if preds.empty:
         return {"bet_ids": []}
     from .policy import candidates, select

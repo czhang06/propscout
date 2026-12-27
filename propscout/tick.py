@@ -92,9 +92,8 @@ def _run_pick_agent(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> tuple[
 
 
 def _start_picks(con: duckdb.DuckDBPyConnection, keys: list[str], now_utc: datetime) -> None:
-    """A failed run is tried once more on a later tick (each try costs a full price fetch, or two if it fails
-    after fetching). Recorded
-    before the run, so a killed process counts as a try too."""
+    """A failed run is tried once more on a later tick (a try can cost more than one price fetch).
+    Recorded before the run, so a killed process counts as a try too."""
     for key in keys:
         _mark(con, "pick" if _done(con, "pick_try", key) else "pick_try", key, now_utc)
 

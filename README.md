@@ -100,7 +100,7 @@ Policy v2, applied to each priced prop:
 - The player must project for 20+ minutes and not be listed questionable or worse.
 - Stakes are **quarter Kelly**, capped at 2% of the bankroll per bet and 10% per day. The bankroll starts at 1000 virtual units.
 
-Every priced prop is saved with its run, bet or not. The dashboard shows the latest run, with a plain-language reason for each prop it passed on.
+Every priced prop is saved with its run, bet or not. The dashboard shows the latest slate, with a plain-language reason for each prop it passed on.
 
 **Explanations.** Claude (Sonnet 5.5) writes one or two sentences per bet from a fixed set of facts: the projection, the market probability, the results that win the bet, and the GLM's biggest adjustments, each marked as for or against the bet. When the projection is on the other side of the line, code supplies the reason. A guard checks that every number in the text appears in those facts; if one doesn't, the explanation falls back to a template. The LLM never chooses bets.
 
