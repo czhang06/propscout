@@ -85,6 +85,7 @@ def test_json_shape_and_values(world, tmp_path, monkeypatch):
     assert 0.7 < a["coverage80"] < 0.9 and 2 < a["nll"] < 4   # the fixture's model is the true one
     c = d["calibration"][0]
     assert c["n"] == 400 and c["logloss_market"] == pytest.approx(np.log(2), abs=1e-4)
+    assert c["logloss_model"] < 1  # the after-tip rows (P(over) = 0.99) would push it far above
     assert set(c["bins"]) == {"model", "market"} and sum(x["n"] for x in c["bins"]["model"]) == 400
     assert all(x["drawn"] == (x["n"] >= performance.MIN_BIN) for x in c["bins"]["model"])
     assert [x["units"] for x in d["bets"]["days"]] == [9, -1, -6]
