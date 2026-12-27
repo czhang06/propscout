@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ..base import safe_div
+from ..base import ewm, safe_div
 
 AXIS_STATS = {"scoring": ["pts", "fg3a", "fta"], "playmaking": ["ast"], "rebounding": ["reb"]}
 # How this opponent does against tonight's player's whole-player archetype.
@@ -35,8 +35,7 @@ def opp_vs_tag(df: pd.DataFrame, axis_stats: dict[str, list[str]] = AXIS_STATS) 
                                    "A": resid[ok] * df.loc[ok, "min"], "M": df.loc[ok, "min"]})
                      .groupby(["opp_abbr", tag, "game_date"], as_index=False)[["A", "M"]].sum()
                      .sort_values("game_date"))
-            ew = daily.groupby(["opp_abbr", tag], sort=False)[["A", "M"]].transform(
-                lambda x: x.ewm(halflife=HALFLIFE).sum())
+            ew = ewm(daily[["A", "M"]], daily.groupby(["opp_abbr", tag], sort=False).ngroup(), HALFLIFE, "sum")
             daily["val"] = ew["A"] / (ew["M"] + 36 * SHRINK_GAMES)
             name = f"opp_{axis}_{s}_r36"
             lk = left.reset_index().sort_values("game_date")
@@ -67,7 +66,7 @@ def _soft(df: pd.DataFrame, axis: str, s: str, resid: pd.Series) -> pd.Series | 
                                "A": w * resid[ok] * df.loc[ok, "min"], "M": w * df.loc[ok, "min"]})
                  .groupby(["opp_abbr", "game_date"], as_index=False)[["A", "M"]].sum()
                  .sort_values("game_date"))
-        ew = daily.groupby("opp_abbr", sort=False)[["A", "M"]].transform(lambda x: x.ewm(halflife=HALFLIFE).sum())
+        ew = ewm(daily[["A", "M"]], daily["opp_abbr"], HALFLIFE, "sum")
         daily["val"] = ew["A"] / (ew["M"] + 36 * SHRINK_GAMES)
         m = pd.merge_asof(left, daily[["opp_abbr", "game_date", "val"]], on="game_date", by="opp_abbr",
                           allow_exact_matches=False)

@@ -13,7 +13,6 @@ import duckdb
 import pandas as pd
 
 from .. import config
-from . import live, store
 
 log = logging.getLogger(__name__)
 REDO_WEEKS = 2  # the newest weeks are always rescored, to pick up late box scores
@@ -28,6 +27,7 @@ def last_complete_week(now_utc: datetime) -> date:
 def run(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None, since: date | None = None,
         data_dir: Path | None = None) -> dict:
     """Score every complete week since the last stored one (or since `since`)."""
+    from . import live, store
     now = now_utc or datetime.now(timezone.utc).replace(tzinfo=None)
     last = last_complete_week(now)
     if since is None:
@@ -47,7 +47,8 @@ def run(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None, since: 
 
 
 def run_if_due(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> bool:
-    """True if the job ran. Waits for today's 'logs' action, which loads last night's box scores."""
+    """True if the job ran. Waits for today's 'logs' action, which loads last night's box scores.
+    Every tick calls this, so the scoring code (scipy, the models) is imported only when it is due."""
     try:
         et = now_utc.replace(tzinfo=timezone.utc).astimezone(config.ET).date().isoformat()
         week = last_complete_week(now_utc).isoformat()
@@ -64,6 +65,7 @@ def run_if_due(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> bool:
     except Exception as e:
         log.exception("weekly monitor failed")
         try:
+            from . import store
             store.write_status(con, error=f"{type(e).__name__}: {e}")
         except Exception:
             log.exception("could not write the monitor status file")

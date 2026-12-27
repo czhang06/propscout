@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .arenas import ARENAS, HIGH_ALTITUDE
-from .base import ewm, safe_div, shift
+from .base import ewm, roll, safe_div, shift
 
 PER100 = ["pts", "reb", "ast", "fg3a", "fta", "tov", "oreb", "stl", "blk"]
 
@@ -84,7 +84,7 @@ def team_context(sched: pd.DataFrame) -> tuple[pd.DataFrame, list[str], list[str
             rates[f"allowed_{c}100"] = safe_div(s[f"allowed_{c}"] * 100, s["opp_poss"])
     sh = shift(rates.assign(team_abbr=keys), list(rates.columns), by="team_abbr")
     tr = ewm(sh, keys, 12).add_suffix("_ewm")
-    tr["pace_l5"] = sh.groupby(keys.values).rolling(5, min_periods=1).mean()["pace"].reset_index(level=0, drop=True)
+    tr["pace_l5"] = roll(sh[["pace"]], keys, 5)["pace"]
     rate_cols = list(tr.columns)
     out = pd.concat([s[["game_id", "team_abbr"] + ctx_cols], tr], axis=1)
     return out, ctx_cols, rate_cols

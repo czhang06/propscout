@@ -11,13 +11,16 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
-import anthropic
 import duckdb
 import numpy as np
 import pandas as pd
 
 from ..agent.explain import numbers_ok
+
+if TYPE_CHECKING:  # slow to import, so loaded only when a call is made
+    import anthropic
 
 log = logging.getLogger(__name__)
 MODEL = "claude-sonnet-5-5"
@@ -61,7 +64,9 @@ def run(con: duckdb.DuckDBPyConnection, client: anthropic.Anthropic | None = Non
                                                   "required": ["hypothesis", "evidence"],
                                                   "properties": {"hypothesis": {"type": "string"},
                                                                  "evidence": {"type": "string"}}}}}}
-    client = client or anthropic.Anthropic()
+    if client is None:
+        import anthropic
+        client = anthropic.Anthropic()
     resp = client.beta.messages.create(
         model=MODEL, max_tokens=16000, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         system=SYSTEM, output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},

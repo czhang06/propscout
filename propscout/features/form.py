@@ -64,8 +64,7 @@ def player_form(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     out = pd.concat(parts.values(), axis=1)
     # Post-game values (include the row's own game). Used ONLY to describe a player's
     # state for LATER games (teammate availability); never as a feature of this row.
-    post = df.groupby("player_id", sort=False)[["min", "usg_min"]].transform(
-        lambda x: x.ewm(halflife=4, min_periods=1).mean())
+    post = ewm(df[["min", "usg_min"]], keys, 4)
     out["_min_post"] = post["min"]
     out["_usg_post"] = safe_div(post["usg_min"], post["min"])
     return out, groups

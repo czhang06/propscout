@@ -13,12 +13,15 @@ import json
 import logging
 import math
 import re
+from typing import TYPE_CHECKING
 
-import anthropic
 import numpy as np
 import pandas as pd
 
 from ..models.regression import design_columns
+
+if TYPE_CHECKING:  # slow to import, so loaded only when a call is made
+    import anthropic
 
 log = logging.getLogger(__name__)
 
@@ -187,6 +190,7 @@ def explain_all(facts: list[dict], client: anthropic.Anthropic | None = None) ->
     out = {f["bet_id"]: (template(f), "template") for f in facts}
     if not facts:
         return out
+    import anthropic
     try:
         client = client or anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=1)
         resp = client.beta.messages.create(
