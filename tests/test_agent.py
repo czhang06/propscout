@@ -327,4 +327,4 @@ def test_public_demo_drops_sportsbook_prices(tmp_path):
     text = "".join(f.read_text() for f in out.rglob("*.json"))
     for k in ("odds", "american", "report_path"):
         assert k not in text
-    assert json.loads((out / "players" / "1.json").read_text())["bets"][0] == {"line": 12.5, "market_p": 0.486}
+    assert json.loads((out / "players" / "1.json").read_text())["bets"][0] == {"line": 12.5, "market_p": 0.49}  # rounded: the exact chance gives the price away

@@ -25,7 +25,7 @@ def test_pick_window_is_before_cutoff(con):
     assert "pick" not in kinds(due_actions(con, TIP - timedelta(minutes=80)))
     assert "pick" in kinds(due_actions(con, TIP - timedelta(minutes=70)))
     assert "pick" in kinds(due_actions(con, TIP - timedelta(minutes=45)))      # a slow tick used up the window
-    assert "pick" not in kinds(due_actions(con, TIP - timedelta(minutes=30)))  # prices could arrive after tip-off
+    assert "pick" not in kinds(due_actions(con, TIP - timedelta(minutes=40)))  # the run could end after tip-off
 
 
 def test_close_window_and_dedupe(con):

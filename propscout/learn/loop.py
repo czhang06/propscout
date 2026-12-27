@@ -6,7 +6,8 @@
                    -> LLM retrospective (hypotheses only)
 
 Each stat is checked on its own, so one that failed or was cut off on Monday is retried on the
-following nights, at most one try a day; the stats already refitted are left alone.
+following nights, at most one try a day; the stats already refitted are left alone. The steps
+after the refits run once a week.
 """
 from __future__ import annotations
 
@@ -30,10 +31,10 @@ def _monday(now_utc: datetime) -> datetime:
 
 
 def due_stats(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> list[str]:
-    """Stats with no champion, or whose champion was already 4+ days old when this week began
-    (every weekly check stores a newly trained champion, promoted or refreshed)."""
+    """Stats with no champion, or none trained since this week began (every weekly check
+    stores a newly trained champion, promoted or refreshed)."""
     last = dict(con.execute("SELECT stat, max(trained_at) FROM model_registry WHERE status = 'champion' GROUP BY 1").fetchall())
-    cutoff = _monday(now_utc) - timedelta(days=4)
+    cutoff = _monday(now_utc)
     return [s for s in registry.LINED_STATS if s not in last or last[s] < cutoff]
 
 
@@ -56,7 +57,8 @@ def nightly(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None, for
     week, day = _monday(now).date().isoformat(), now.replace(tzinfo=timezone.utc).astimezone(config.ET).date().isoformat()
     stats = list(registry.LINED_STATS) if force_weekly else due_stats(con, now)
     # The steps after the refits, if an earlier try this week began but never got to them.
-    rest = _logged(con, "weekly", week) and not _logged(con, "weekly_done", week)
+    finished = _logged(con, "weekly_done", week) and not force_weekly
+    rest = _logged(con, "weekly", week) and not finished
     if not (stats or rest) or (_logged(con, "weekly_try", day) and not force_weekly):
         return out
     # Recorded first: if the job dies outright (out of memory), the next try is tomorrow, not the next tick.
@@ -64,6 +66,8 @@ def nightly(con: duckdb.DuckDBPyConnection, now_utc: datetime | None = None, for
     _log(con, "weekly", week, now)
     if stats:
         out["retrain"] = _retrain(con, stats)
+    if finished:  # only a stat that failed earlier in the week was left
+        return out
     out["recalibrate"] = []
     for s in registry.LINED_STATS:
         try:

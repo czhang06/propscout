@@ -25,8 +25,9 @@ UTC = ZoneInfo("UTC")
 # Features for a game are computed as of tip-off minus this many minutes.
 CUTOFF_MINUTES = 60
 # A pick run normally starts just before the cutoff. If a slow tick or a failed run used up that
-# window, it may still start until this long before tip-off (fetching every price takes up to 25 minutes).
-PICK_LATEST_MINUTES = 30
+# window, it may still start until this long before tip-off (a run has taken up to 31 minutes).
+# It then records predictions but places no bets: see agent/nodes.place_bets.
+PICK_LATEST_MINUTES = 40
 # The tick aims its closing-line snapshot at this many minutes before tip-off.
 CLOSE_MINUTES = 10
 
@@ -64,6 +65,13 @@ def ensemble_challenger() -> bool:
     """Should the weekly gate also try the LightGBM + PyTorch average? Off unless
     PROPSCOUT_ENSEMBLE_CHALLENGER is 1/true/yes/on (docs/decisions/ensemble.md)."""
     return os.environ.get("PROPSCOUT_ENSEMBLE_CHALLENGER", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def lines_main_only() -> bool:
+    """Should price snapshots ask for main lines only? Alternate lines are about four fifths of a
+    snapshot and nothing reads them. Off unless PROPSCOUT_LINES_MAIN_ONLY is 1/true/yes/on: rows
+    the API has not yet marked main or alternate would be left out too."""
+    return os.environ.get("PROPSCOUT_LINES_MAIN_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def season_str(start_year: int) -> str:

@@ -1,15 +1,15 @@
 """Bugs found in the December 2026 code review: each test fails on the code before the fix."""
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from test_agent import FACTS, FakeLLM
+from test_agent import FACTS, FakeLLM, slate  # noqa: F401  (slate is a fixture)
 from test_tick_and_nba import TIP, _games
 
 from propscout import config, db, export, public_demo, tick
-from propscout.agent import explain, graph
+from propscout.agent import explain, graph, nodes
 from propscout.ingest import http, injuries, lines, nba
 from propscout.learn import anchor, loop, recalibrate, registry, retrain, retrospective
 
@@ -19,11 +19,27 @@ MONDAY = datetime(2026, 12, 28, 10, 5)  # 05:05 ET
 # ------------------------------------------------------------------ public demo
 def test_public_demo_hides_prices_in_text_and_in_the_arithmetic():
     bet = {"side": "under", "line": 2.5, "odds_american": 123, "ev": 0.0817, "stake": 11.4, "pnl": 14.02, "model_p": 0.485,
-           "status": "won", "explanation": "Under 2.5 at +123 (123 in all): 48.5% vs 44.8%; pace +10.5%, minutes -100%."}
+           "market_p": 0.4482, "edge": 0.0368, "status": "won",
+           "explanation": "Under 2.5 at +123 (123 in all): 48.5% vs 44.8%, a 3.7-point edge; pace +10.5%, minutes -100%."}
     out = public_demo.sanitize({"bets": [bet], "summary": {"staked": 1693.0, "pnl": -163.0}})
-    assert out["bets"][0] == {"side": "under", "line": 2.5, "model_p": 0.485, "status": "won", "explanation":
-                              "Under 2.5 at [price hidden] ([price hidden] in all): 48.5% vs 44.8%; pace +10.5%, minutes -100%."}
-    assert out["summary"] == {"staked": 1693.0, "pnl": -163.0}  # totals stay
+    assert out["bets"][0] == {
+        "side": "under", "line": 2.5, "model_p": 0.485, "market_p": 0.45, "edge": 0.03, "status": "won", "explanation":
+        "Under 2.5 at [price hidden] ([price hidden] in all): 48.5% vs 45%, a 3-point edge; pace +10.5%, minutes -100%."}
+    assert out["summary"] == {"staked": 1693, "pnl": -163}  # totals stay
+
+
+def test_public_totals_of_one_or_two_bets_are_hidden():
+    small = {"won": 1, "lost": 0, "bets": 2, "staked": 11.4, "pnl": 14.02, "roi": 1.23}
+    assert public_demo.sanitize({"by_policy": [small]})["by_policy"][0]["roi"] is None
+    day = lambda n, pnl: {"game_date": f"2026-12-0{n}", "bets": 1, "won": 1, "lost": 0, "staked": 10.0, "pnl": pnl, "units": pnl}
+    assert public_demo.sanitize({"days": [day(1, 9.0), day(2, 8.0)]})["days"] == []
+    [joined] = public_demo.sanitize({"days": [day(1, 9.0), day(2, 8.0), day(3, 7.0)]})["days"]
+    assert (joined["game_date"], joined["bets"], joined["pnl"]) == ("2026-12-03", 3, 24)
+
+
+def test_public_text_keeps_rates_when_the_price_is_100():
+    bet = {"side": "over", "line": 2.5, "odds_american": 100, "explanation": "at 100, opponent points per 100"}
+    assert public_demo.sanitize(bet)["explanation"] == "at [price hidden], opponent points per 100"
 
 
 @pytest.mark.parametrize("text", ["2026-12-27T00:30:00", "pts-lgbm-20261214100512-ab12", "delta NLL -0.0012", "24-102 record"])
@@ -31,12 +47,14 @@ def test_public_demo_leaves_other_text_alone(text):
     assert public_demo.sanitize({"note": text}) == {"note": text}
 
 
-def test_public_ledger_has_one_row_a_day():
+def test_public_ledger_joins_days_with_few_bets():
     rows = [{"ts": "2026-12-01T10:00:00", "event": "start", "amount": 1000, "balance": 1000},
             {"ts": "2026-12-02T10:00:00", "event": "settle", "amount": 18.18, "balance": 1018.18},
-            {"ts": "2026-12-02T10:00:01", "event": "settle", "amount": -20, "balance": 998.18}]
+            {"ts": "2026-12-02T10:00:01", "event": "settle", "amount": -20, "balance": 998.18},
+            {"ts": "2026-12-03T10:00:00", "event": "settle", "amount": -10, "balance": 988.18},
+            {"ts": "2026-12-04T10:00:00", "event": "settle", "amount": 5, "balance": 993.18}]
     out = public_demo.sanitize({"ledger": rows})["ledger"]
-    assert [(r["balance"], r["amount"], r["settled"]) for r in out] == [(1000, 0, 0), (998.18, -1.82, 2)]
+    assert [(r["balance"], r["amount"], r["settled"]) for r in out] == [(1000, 1000, 0), (988, -12, 3)]
 
 
 # ------------------------------------------------------------------ explanations
@@ -76,7 +94,7 @@ def test_a_failed_pick_run_is_retried_once(con, monkeypatch, quiet_tick):
         raise RuntimeError("down")
 
     monkeypatch.setattr(graph, "run_agent", fail)
-    for minutes in (70, 60, 50, 40):
+    for minutes in (70, 60, 50, 41):
         tick.run_tick(con, TIP - timedelta(minutes=minutes))
     assert len(runs) == 2 and quiet_tick == ["pick", "pick"]  # prices were still logged each time
 
@@ -110,6 +128,48 @@ def test_a_schedule_outage_does_not_cost_the_closing_line(con, monkeypatch, quie
     monkeypatch.setattr(nba, "ingest_schedule", down)
     tick.run_tick(con, TIP - timedelta(minutes=15))
     assert quiet_tick == ["close"]
+
+
+def test_nightly_logs_wait_for_the_schedule(con, monkeypatch):
+    """Without a fresh schedule last night's games look unfinished and their box scores are dropped."""
+    def down(*a, **k):
+        raise TimeoutError
+    loaded = []
+    monkeypatch.setattr(nba, "ingest_schedule", down)
+    monkeypatch.setattr(nba, "ingest_season_logs", lambda *a: loaded.append(1))
+    monkeypatch.setattr(nba, "ingest_starters", lambda *a: 0)
+    monkeypatch.setattr(loop, "nightly", lambda *a, **k: {})
+    monkeypatch.setattr(tick, "_export", lambda con: None)
+    monkeypatch.setattr(tick, "_run_monitor", lambda con, now: None)
+    tick.run_tick(con, datetime(2026, 12, 24, 10, 0))
+    assert loaded == []
+    monkeypatch.setattr(nba, "ingest_schedule", lambda *a: 0)
+    tick.run_tick(con, datetime(2026, 12, 24, 10, 10))
+    assert loaded == [1]
+
+
+def test_a_killed_pick_run_counts_as_a_try(con, monkeypatch, quiet_tick):
+    _games(con, TIP)
+    runs = []
+
+    def killed(*a, **k):
+        runs.append(1)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(graph, "run_agent", killed)
+    for minutes in (70, 60, 50, 41):
+        try:
+            tick.run_tick(con, TIP - timedelta(minutes=minutes))
+        except KeyboardInterrupt:
+            pass
+    assert len(runs) == 2
+
+
+@pytest.mark.parametrize("minutes, n_games, n_bets", [(65, 1, 1), (50, 1, 0), (35, 0, 0)])
+def test_a_late_pick_run_prices_the_game_but_does_not_bet(slate, minutes, n_games, n_bets):  # noqa: F811
+    ctx = nodes.AgentContext(con=slate, fetch=False, explain_client=FakeLLM("unused"))
+    out = graph.run_agent(ctx, slate_date=date(2026, 11, 27), run_type="pick", now_utc=TIP - timedelta(minutes=minutes))
+    assert (len(out["game_ids"]), out["n_predictions"], len(out["bet_ids"])) == (n_games, n_games, n_bets)
 
 
 # ------------------------------------------------------------------ weekly job
@@ -155,7 +215,8 @@ def test_one_failed_stat_neither_stops_the_others_nor_waits_a_week(weekly):
     out, tried = night(0)
     assert tried == ["pts", "reb", "ast", "pra"] and "anchored" in out
     assert night(0)[1] == []          # one try a day
-    assert night(1)[1] == ["reb"]
+    out, tried = night(1)
+    assert tried == ["reb"] and "anchored" not in out  # the follow-up steps run once a week
     broken.clear()
     assert night(2)[1] == ["reb"]
     assert night(3)[1] == [] and night(6)[1] == []
@@ -229,3 +290,50 @@ def test_a_bet_is_shown_with_its_own_book_line_and_edge(con, monkeypatch, tmp_pa
     db.upsert(con, "paper_bets", pd.DataFrame([row]))
     [r] = export.decisions(con, "r")
     assert (r["decision"], r["book"], r["line"], r["model_p"]) == ("bet", "fd", 3.5, 0.57)
+
+
+def test_today_keeps_earlier_bets_of_the_slate(con, monkeypatch):
+    """Each run prices only the next games: the newest run must not hide what earlier ones bet."""
+    con.execute("INSERT INTO agent_runs (run_id, run_type, slate_date, started_at) VALUES "
+                "('a', 'pick', '2026-12-19', '2026-12-19 22:00'), ('b', 'pick', '2026-12-19', '2026-12-20 00:00'), "
+                "('old', 'pick', '2026-12-18', '2026-12-18 22:00'), ('d', 'dry', '2026-12-19', '2026-12-19 12:00')")
+    row = lambda player, decision, edge: {"tip_utc": TIP, "game_id": "g", "player_id": player, "stat": "pts",
+                                          "decision": decision, "edge": edge}
+    by_run = {"a": [row(1, "bet", .1), row(2, "pass", .1)], "b": [row(1, "pass", .2), row(2, "pass", .3)]}
+    monkeypatch.setattr(export, "decisions", lambda con, run_id: by_run[run_id])
+    latest = con.execute("SELECT * FROM agent_runs WHERE run_id = 'b'").df().iloc[0]
+    assert [(d["player_id"], d["decision"], d["edge"]) for d in export.slate_decisions(con, latest)] == [
+        (1, "bet", .1), (2, "pass", .3)]
+
+
+def test_start_time_comes_from_the_schedule_when_the_api_omits_it(con):
+    from propscout.ingest import lines
+    _games(con, TIP)
+    home, away = con.execute("SELECT home_abbr, away_abbr FROM games").fetchone()
+    df = pd.DataFrame([{"event_id": e, "start_utc": None, "home_abbr": h, "away_abbr": away,
+                        "seen_at": TIP - timedelta(hours=2)} for e, h in (("e1", home), ("e2", "XXX"))])
+    out = lines._fill_start(con, df)["start_utc"]
+    assert out[0] == TIP and pd.isna(out[1])
+
+
+def test_sportsbook_nicknames_match_the_box_score():
+    from propscout.names import player_key
+    assert player_key("Nicolas Claxton") == player_key("Nic Claxton")
+    assert player_key("Ron Holland II") == player_key("Ronald Holland II")
+    assert player_key("Yang, Hansen") == player_key("Yang Hansen")
+
+
+@pytest.mark.parametrize("message, skipped", [("IO Error: Could not set lock on file", True),
+                                              ("IO Error: file is not a valid DuckDB database file", False)])
+def test_only_a_locked_database_skips_the_tick(monkeypatch, message, skipped):
+    import duckdb
+    from propscout import cli
+
+    def connect(*a, **k):
+        raise duckdb.IOException(message)
+
+    monkeypatch.setattr(cli.db, "connect", connect)
+    if skipped:
+        return cli.cmd_tick(None)
+    with pytest.raises(duckdb.IOException):
+        cli.cmd_tick(None)

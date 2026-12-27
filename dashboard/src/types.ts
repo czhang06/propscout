@@ -1,5 +1,5 @@
 export type Meta = {
-  generated_at: string; season: string; bankroll: number; open_exposure: number;
+  generated_at: string; season: string; bankroll: number; open_exposure?: number;
   n_players: number; last_run: string | null; games_in_db: number; player_games: number;
   bets_needed?: number;
 };

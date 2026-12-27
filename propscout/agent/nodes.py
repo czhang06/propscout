@@ -93,7 +93,9 @@ def load_slate(state: RunState, runtime: Runtime[AgentContext]) -> dict:
             log.exception("schedule refresh failed; using the stored games")
     now = _now(state)
     q = "SELECT game_id, tip_utc FROM games WHERE game_date = ? AND tip_utc > ?"
-    params: list = [state["slate_date"], now]
+    # A scheduled run can take half an hour: leave out games that could tip off before it ends.
+    first = now + timedelta(minutes=config.PICK_LATEST_MINUTES) if state["run_type"] == "pick" else now
+    params: list = [state["slate_date"], first]
     if ctx.window_minutes:
         q += " AND tip_utc <= ?"
         params.append(now + timedelta(minutes=ctx.window_minutes))
@@ -107,7 +109,14 @@ def fetch_injuries(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     if not ctx.fetch or not state["game_ids"]:
         return {"injury_report": None}
     from ..ingest import injuries
-    return {"injury_report": injuries.ingest_for_cutoff(ctx.con, _now(state))}
+    now = _now(state)
+    if state["run_type"] == "pick":  # a late run: features use the report in force at each game's cutoff
+        for (tip,) in ctx.con.execute(f"SELECT DISTINCT tip_utc FROM games WHERE game_id IN ({','.join('?' * len(state['game_ids']))})",
+                                      state["game_ids"]).fetchall():
+            cutoff = tip - timedelta(minutes=config.CUTOFF_MINUTES)
+            if cutoff < now:
+                injuries.ingest_for_cutoff(ctx.con, cutoff)
+    return {"injury_report": injuries.ingest_for_cutoff(ctx.con, now)}
 
 
 def fetch_lines(state: RunState, runtime: Runtime[AgentContext]) -> dict:
@@ -187,6 +196,10 @@ def place_bets(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     ctx = runtime.context
     pol = ctx.policy
     preds = pd.read_parquet(state["predictions_path"])
+    if state["run_type"] == "pick" and not preds.empty:
+        # Past the cutoff the market may know injury news that the features, frozen at the cutoff, don't.
+        # Those edges would be false, so a late game is priced for the record but not bet.
+        preds = preds[preds["tip_utc"] > _now(state) + timedelta(minutes=config.CUTOFF_MINUTES)]
     if preds.empty:
         return {"bet_ids": []}
     from .policy import candidates, select
