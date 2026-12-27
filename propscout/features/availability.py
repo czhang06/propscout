@@ -72,10 +72,15 @@ def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) ->
     return st
 
 
+def _day_number(dates: pd.Series) -> np.ndarray:
+    return dates.to_numpy("datetime64[D]").astype(np.int64)
+
+
 def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     team_games = df[["game_id", "team_abbr", "game_date", "tip_utc"]].drop_duplicates(["game_id", "team_abbr"])
     st = report_statuses(con, team_games)
-    report_ok = st[(st["status"] != "Not Yet Submitted") & (st["report_url"] != "fallback")].groupby(["game_id", "team_abbr"]).size()
+    fresh = st[(st["status"] != "Not Yet Submitted") & (st["report_url"] != "fallback")]
+    report_ok = set(zip(fresh["game_id"], fresh["team_abbr"]))
     status_map: dict[tuple, dict[str, str]] = defaultdict(dict)
     for gid, team, key, status in st[["game_id", "team_abbr", "player_key", "status"]].itertuples(index=False):
         if key:
@@ -87,16 +92,20 @@ def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFra
         appeared[(gid, team)].add(pid)
     box_games = {k for k in appeared}
 
-    # state[team][pid] = (last_date, min_post, usg_post, player_key), from appearances before the current date
+    # Appearances by date (as a day number), in frame order.
+    box = df.loc[has_box, ["player_id", "team_abbr", "_min_post", "_usg_post", "player_key"]]
+    played: dict[int, list[tuple]] = defaultdict(list)
+    for day, r in zip(_day_number(df.loc[has_box, "game_date"]), box.itertuples(index=False, name=None)):
+        played[day].append(r)
+
+    # state[team][pid] = (last_day, min_post, usg_post, player_key), from appearances before the current date
     state: dict[str, dict[int, tuple]] = defaultdict(dict)
     where: dict[int, str] = {}
     rows = []
-    by_date = df.groupby("game_date", sort=True)
-    tg_by_date = team_games.groupby("game_date", sort=True)
-    for d, tgs in tg_by_date:
+    for d, tgs in team_games.groupby(_day_number(team_games["game_date"]), sort=True):
         for gid, team in tgs[["game_id", "team_abbr"]].itertuples(index=False):
             rot = [(pid, s) for pid, s in state[team].items()
-                   if (d - s[0]).days <= ROT_DAYS and s[1] >= ROT_MIN]
+                   if d - s[0] <= ROT_DAYS and s[1] >= ROT_MIN]
             stats = status_map.get((gid, team), {})
             rec = {"game_id": gid, "team_abbr": team, "rot_n": len(rot),
                    "rot_min": sum(s[1] for _, s in rot)}
@@ -113,19 +122,15 @@ def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFra
             rec["out_usg"] = sum((s[2] or 0) * s[1] for _, s in out) / 48.0
             rec["q_min"] = sum(s[1] for _, s in q)
             rec["_out_pids"] = {pid: s[1] for pid, s in out}
-            rec["report_ok"] = int((gid, team) in report_ok.index)
+            rec["report_ok"] = int((gid, team) in report_ok)
             rows.append(rec)
         # update state with this date's appearances (rows that have a box score)
-        if d in by_date.groups:
-            day = df.loc[by_date.groups[d]]
-            day = day[day["min"].notna()]
-            for pid, team, mpost, upost, key in day[["player_id", "team_abbr", "_min_post", "_usg_post",
-                                                     "player_key"]].itertuples(index=False):
-                old = where.get(pid)
-                if old and old != team:
-                    state[old].pop(pid, None)
-                state[team][pid] = (d, mpost, upost, key)
-                where[pid] = team
+        for pid, team, mpost, upost, key in played.get(d, ()):
+            old = where.get(pid)
+            if old and old != team:
+                state[old].pop(pid, None)
+            state[team][pid] = (d, mpost, upost, key)
+            where[pid] = team
 
     tg_feat = pd.DataFrame(rows)
     out = df.merge(tg_feat, on=["game_id", "team_abbr"], how="left")
