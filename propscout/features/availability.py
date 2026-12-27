@@ -37,14 +37,19 @@ def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) ->
             WITH r AS (
                 SELECT _tg.game_id, _tg.team_abbr, _tg.game_date, _tg.cutoff, ir.report_url, ir.report_utc
                 FROM _tg ASOF LEFT JOIN injury_reports ir ON _tg.cutoff >= ir.report_utc)
-            SELECT r.game_id, r.team_abbr, r.report_url, s.player_key, s.status
+            SELECT r.game_id, r.team_abbr, r.report_url, r.report_utc, s.player_key, s.status
             FROM r JOIN injury_status s
               ON s.report_url = r.report_url AND s.team_abbr = r.team_abbr AND s.game_date = r.game_date::DATE
             WHERE r.report_utc >= r.cutoff - INTERVAL 24 HOUR
         """).df()
         # The report leaves out a team that has nobody listed (one that hasn't filed gets a "Not Yet
-        # Submitted" row). If it covers the game but not this team, the list is known and empty.
-        clean = tg[tg["game_id"].isin(st["game_id"])].merge(
+        # Submitted" row). If a report printed on game day covers the game but not this team, the list is
+        # known and empty. The evening before, a missing team may simply not have listed anyone yet.
+        printed = st["report_utc"].dt.tz_localize("UTC").dt.tz_convert(config.ET).dt.date
+        game_day = st["game_id"].map(pd.to_datetime(tg.drop_duplicates("game_id").set_index("game_id")["game_date"]).dt.date)
+        covered = st.loc[printed == game_day, "game_id"]
+        st = st.drop(columns="report_utc")
+        clean = tg[tg["game_id"].isin(covered)].merge(
             st[["game_id", "team_abbr"]].drop_duplicates(), on=["game_id", "team_abbr"], how="left", indicator=True)
         clean = clean.loc[clean["_merge"] == "left_only", ["game_id", "team_abbr"]]
         st = pd.concat([st, clean.assign(report_url="clean", player_key=None, status="Nobody Listed")], ignore_index=True)

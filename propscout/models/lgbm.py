@@ -7,7 +7,7 @@ squared residuals the mean model has not seen. The mean model is then refit on
 all rows with 10% more trees than early stopping chose (at least 50).
 
 With shape="half_normal" the prediction is the average of that negative binomial and a normal
-with the same mean and variance (whole numbers, nothing below 0). For points and points +
+with the same mean and variance, cut off at 0 (which raises the mean slightly). For points and points +
 rebounds + assists the negative binomial alone leans too far right and makes games of 0-2 too rare.
 
 Feature groups come from the feature_groups table, so ablations drop whole

@@ -42,10 +42,14 @@ def _score(model, train: pd.DataFrame, test: pd.DataFrame, stat: str) -> np.ndar
     return metrics.nll(model.predict(test, stat), test[stat].to_numpy(int))
 
 
+def base_challengers(stat: str) -> list[tuple[str, dict]]:
+    """CHALLENGERS, plus the other shape for points and PRA."""
+    return [*CHALLENGERS, SHAPE_CHALLENGER] if stat in SHAPE_STATS else CHALLENGERS
+
+
 def weekly_challengers(stat: str) -> list[tuple[str, dict]]:
-    """CHALLENGERS, plus the other shape for points and PRA, plus the LightGBM + PyTorch average
-    when its flag is on and PyTorch is there."""
-    base = [*CHALLENGERS, SHAPE_CHALLENGER] if stat in SHAPE_STATS else CHALLENGERS
+    """base_challengers, plus the LightGBM + PyTorch average when its flag is on and PyTorch is there."""
+    base = base_challengers(stat)
     if not config.ensemble_challenger():
         return base
     if not registry.torch_available():
