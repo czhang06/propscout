@@ -24,7 +24,7 @@ UTC = ZoneInfo("UTC")
 
 # Features for a game are computed as of tip-off minus this many minutes.
 CUTOFF_MINUTES = 60
-# Snapshot taken this close to tip-off is treated as the closing line.
+# The tick aims its closing-line snapshot at this many minutes before tip-off.
 CLOSE_MINUTES = 10
 
 # Closing-line value (agent/clv.py). A snapshot older than this before tip is not a closing line.

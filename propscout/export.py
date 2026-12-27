@@ -1,8 +1,8 @@
 """Export JSON snapshots for the dashboard (dashboard/public/data/).
 
 The web app only reads these files, never the database, so it can't block the
-scheduled tick and can be hosted as a static site. Called after each agent run
-and nightly job, or by hand with `propscout export`.
+scheduled tick and can be hosted as a static site. Called by the tick after
+each pick run, nightly job and monitor run, or by hand with `propscout export`.
 """
 from __future__ import annotations
 

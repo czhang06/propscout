@@ -4,7 +4,7 @@ plus a second model for the variance, combined into a negative binomial.
 Training rows are split by date: the oldest ~90% fit the mean model (with early
 stopping on the newest ~10%); the newest 10% also train the variance model on
 squared residuals the mean model has not seen. The mean model is then refit on
-all rows with the chosen number of trees.
+all rows with 10% more trees than early stopping chose (at least 50).
 
 Feature groups come from the feature_groups table, so ablations drop whole
 groups by name.
@@ -68,7 +68,7 @@ class LGBMDistribution:
         mu_l = m.predict(self._X(late), num_iteration=self.best_iter_)
         Xv = self._X(late).assign(_mu=mu_l)
         self.var_model_ = lgb.LGBMRegressor(random_state=self.seed, **VAR_PARAMS).fit(Xv, (y_l - mu_l) ** 2)
-        # Final mean model on all rows with the early-stopped number of trees.
+        # Final mean model on all rows with 10% more trees than early stopping chose.
         params = {**MEAN_PARAMS, "n_estimators": max(50, int(self.best_iter_ * 1.1))}
         self.mean_model_ = lgb.LGBMRegressor(random_state=self.seed, **params).fit(
             self._X(train), train[stat].to_numpy(float))

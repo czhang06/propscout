@@ -2,7 +2,8 @@
 
     every night  : scorer.settle
     weekly (Mon) : rebuild features -> champion/challenger retrain per stat
-                   -> recalibration check -> LLM retrospective (hypotheses only)
+                   -> recalibration check -> market-anchored layer refit
+                   -> LLM retrospective (hypotheses only)
 """
 from __future__ import annotations
 

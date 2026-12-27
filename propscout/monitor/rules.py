@@ -23,7 +23,8 @@ class Thresholds:
     psi_max: float = 0.20        # the usual "significant shift" level
     # Absent-teammate inputs are shared by a whole team, so a week holds about 30 independent
     # values, not 600, and 0.2 is passed by chance most months. In 2022-23 and 2023-24 95% of weeks
-    # were under 0.45; with the injury report missing, no week is under 4.6.
+    # were under 0.45; with the injury report missing, the two tm_out inputs are never
+    # under 4.6.
     psi_max_team: float = 1.0
     team_features: tuple[str, ...] = ("tm_out_min", "tm_out_usg", "exp_min_boost")
     # Set by the NBA schedule (All-Star break, NBA Cup, playoffs): stored, never judged.

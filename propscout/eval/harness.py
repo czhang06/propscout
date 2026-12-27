@@ -1,8 +1,8 @@
 """Evaluation harness. Every model is measured here, the same way.
 
-- Rolling-origin evaluation: for each month from EVAL_START, the model is fit on
-  every row strictly before that month and scored on the month. Splits are by
-  date only, never shuffled.
+- Rolling-origin evaluation: each month from EVAL_START is scored by a model fit
+  only on rows strictly before that month. A model with refit_months = N is refit
+  every Nth month and reused in between. Splits are by date only, never shuffled.
 - Full-distribution scores on all history (no historical prop lines exist):
   log score (NLL), CRPS, MAE, 10-90% interval coverage, PIT calibration.
 - P(over) scores at a *synthetic* line (floor(recent average) + 0.5), clearly

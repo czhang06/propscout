@@ -6,7 +6,7 @@ This runs PropScout on one always-on Linux VM in place of a PC that has to stay 
 |---|---|
 | `propscout-tick.timer` | Every 10 minutes: `propscout tick`. A tick never starts while one is still running. |
 | `propscout-dashboard` | The dashboard on `127.0.0.1:8080` only. Nothing is exposed to the internet. |
-| `propscout-update.timer` | Daily at 10:30 ET: pulls the newest image, which CI publishes only after the tests pass. |
+| `propscout-update.timer` | Daily at 15:30 UTC (10:30 ET, 11:30 in daylight time): pulls the newest image, which CI publishes only after the tests pass. |
 
 State lives in `/var/lib/propscout`. API keys are in `/etc/propscout/env` (root-only).
 

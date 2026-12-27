@@ -1,10 +1,11 @@
 """The scheduled job. Run every ~10 minutes; it decides what (if anything) to fetch.
 
   open    first tick after 09:00 ET each day: snapshot every prop line
-  pick    just before each game's cutoff (tip - CUTOFF_MINUTES): line snapshot +
-          the injury report in force at that moment
+  pick    just before each game's cutoff (tip - CUTOFF_MINUTES): the full agent run
+          (fresh lines and injury report, predict, bet)
   close   just before tip (tip - CLOSE_MINUTES): line snapshot (closing line)
-  logs    first tick after 05:00 ET: refresh current-season game logs, starters and schedule
+  logs    first tick after 05:00 ET: refresh current-season game logs, starters and schedule,
+          then learn.loop.nightly (settle bets; weekly learning loop)
   monitor once a week, after that week's last 'logs': score the finished week (monitor/)
 Each action is recorded in tick_log so it runs once per key.
 """
