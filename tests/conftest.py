@@ -1,8 +1,15 @@
+import os
 from pathlib import Path
 
-import pytest
+# The fits here are tiny. With one thread per core, LightGBM and scikit-learn spend most of the
+# time making threads wait for each other. Must be set before numpy loads. LOKY_MAX_CPU_COUNT is
+# what LightGBM's n_jobs=-1 resolves through.
+for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "LOKY_MAX_CPU_COUNT"):
+    os.environ.setdefault(_var, "2")
 
-from propscout import db
+import pytest  # noqa: E402
+
+from propscout import db  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
