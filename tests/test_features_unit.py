@@ -55,6 +55,7 @@ def test_rest_days_and_travel():
     assert tc["games_in_4d"].tolist() == [1, 2, 3]
     assert tc.loc[1, "altitude"] == 1 and 2700 < tc.loc[1, "travel_km"] < 2900  # BOS -> DEN
     assert np.isnan(tc.loc[0, "pace_ewm"]) and tc.loc[1, "pace_ewm"] == 100.0  # own game excluded
+    assert np.isnan(tc.loc[0, "pace_l5"]) and tc.loc[1, "pace_l5"] == 100.0
 
 
 def test_opp_vs_tag_uses_only_earlier_dates():

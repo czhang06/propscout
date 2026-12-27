@@ -190,9 +190,10 @@ def explain_all(facts: list[dict], client: anthropic.Anthropic | None = None) ->
     out = {f["bet_id"]: (template(f), "template") for f in facts}
     if not facts:
         return out
-    import anthropic
     try:
-        client = client or anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=1)
+        if client is None:
+            import anthropic
+            client = anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=1)
         resp = client.beta.messages.create(
             model=MODEL, max_tokens=16000,
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
@@ -205,7 +206,7 @@ def explain_all(facts: list[dict], client: anthropic.Anthropic | None = None) ->
             return out
         data = json.loads(next(b.text for b in resp.content if b.type == "text"))
         texts = {e["bet_id"]: e["text"].strip() for e in data["explanations"]}
-    except Exception as e:  # no API key, an outage, a malformed reply
+    except Exception as e:  # no API key, a broken install, an outage, a malformed reply
         log.warning("explanation call failed (%s: %s); using templates", type(e).__name__, e)
         return out
     by_id = {f["bet_id"]: f for f in facts}

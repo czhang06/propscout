@@ -215,3 +215,18 @@ def test_minutes_of_missing_teammates_leave_out_the_player_himself(league):
     out = out[out["is_target"]].set_index("player_id")
     assert out["tm_out_min"].to_dict() == {1: 0.0, 2: 30.0} and out["tm_out_n"].to_dict() == {1: 0, 2: 1}
     assert out["own_status_code"].to_dict() == {1: 5, 2: 0} and (out["report_ok"] == 1).all()
+
+
+@pytest.mark.parametrize("last_game, moved, rotation", [
+    ("2026-11-24", False, 2), ("2026-11-24", True, 1),       # player 2's latest game was for another team
+    ("2026-12-06", False, 2), ("2026-12-07", False, 0)])     # 14 days since they played, then 15
+def test_the_rotation_is_who_played_for_the_team_in_the_last_two_weeks(league, last_game, moved, rotation):
+    if moved:
+        league.execute("UPDATE player_games SET team_abbr = 'BOS' WHERE player_id = 2 AND game_id = 'g1'")
+    for table in ("games", "player_games", "team_games"):
+        league.execute(f"UPDATE {table} SET game_date = ? WHERE game_id = 'g2'", [last_game])
+    df = base.combined(league)
+    f, _ = form.player_form(df)
+    out, _ = availability.attach(league, pd.concat([df, f], axis=1))
+    out = out[(out["player_id"] == 1)].set_index("game_id")
+    assert out.loc["g2", "rot_n"] == rotation and out.loc["g0", "rot_n"] == 0

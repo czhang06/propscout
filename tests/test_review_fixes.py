@@ -3,6 +3,7 @@
 Don't run test_repeating_price_pages_stop on code from before its fix: it loops and fills memory.
 """
 import json
+import sys
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -274,6 +275,11 @@ def test_repeating_price_pages_stop(monkeypatch):
     src = lines.SharpAPISource(api_key="x")
     monkeypatch.setattr(src, "_get", lambda params: {"data": [1], "pagination": {"has_more": True, "next_cursor": "same"}})
     assert len(src.fetch(["player_points"])) == 2
+
+
+def test_a_broken_anthropic_install_gives_the_template(monkeypatch):
+    monkeypatch.setitem(sys.modules, "anthropic", None)  # makes the import fail
+    assert explain.explain_all([FACTS])[FACTS["bet_id"]][1] == "template"
 
 
 # ------------------------------------------------------------------ dashboard export
