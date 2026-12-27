@@ -163,7 +163,7 @@ def test_new_bets_are_sized_on_the_money_not_already_at_risk(con, tmp_path):
                  event_id="e", source_player_id="sp", line=24.5, model_mean=25.0, model_version="m")
     path = tmp_path / "predictions.parquet"
     prop(**extra).to_parquet(path)
-    state = {"run_id": "r1", "slate_date": "2026-11-27", "now_utc": PLACED.isoformat(), "predictions_path": str(path)}
+    state = {"run_id": "r1", "run_type": "pick", "slate_date": "2026-11-27", "now_utc": PLACED.isoformat(), "predictions_path": str(path)}
     out = nodes.place_bets(state, SimpleNamespace(context=nodes.AgentContext(con=con, fetch=False)))
     # 1.25% of the 800 units that are free, not of 1000
     assert con.execute("SELECT stake FROM paper_bets WHERE bet_id = ?", out["bet_ids"]).fetchall() == [(10.0,)]
