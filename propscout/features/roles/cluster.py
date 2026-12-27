@@ -2,8 +2,8 @@
 
 Leakage: the models are fit once on the warm-up season (FIT_SEASON) and then
 applied to every row using that row's *pre-game* trailing profile (last 30
-appearances, shifted). Rows from FIT_SEASON itself are marked warm-up and are
-not used for training or evaluation.
+appearances, shifted). Rows from FIT_SEASON itself are marked warm-up: they are
+never scored in evaluation, but models do train on them.
 
 The fitted models are saved (data/models/roles_v1.joblib) so tag ids stay
 stable; LLM names and human overrides key on (axis, tag id, version).
@@ -185,7 +185,7 @@ def soft_cols(tags: pd.DataFrame, axis: str) -> list[str]:
 
 
 def derived_tags(df: pd.DataFrame, models: dict) -> pd.DataFrame:
-    """One-dimensional tags used mainly for explanations (models see the raw values)."""
+    """One-dimensional tags from cutoffs, not a GMM. They are model features (group "roles")."""
     t = pd.DataFrame(index=df.index)
     q1, q2 = models.get("consistency_q") or [np.nan, np.nan]
     cv = df["pts_cv15"]

@@ -60,7 +60,11 @@ def cmd_tick(args) -> None:
     from .tick import run_tick
     try:
         con = db.connect()
-    except duckdb.IOException as e:  # another process (e.g. a backfill) holds the write lock
+    except duckdb.IOException as e:
+        # Skip only when another process (e.g. a backfill) holds the write lock. A damaged or
+        # unreadable file raises the same class and must fail loudly.
+        if not any(s in str(e).lower() for s in ("set lock", "being used by another process")):
+            raise
         logging.getLogger("propscout.tick").warning("database busy, skipping this tick: %s", e)
         return
     due = run_tick(con)
@@ -238,7 +242,7 @@ def cmd_eval(args) -> None:
         print(f"{stat} {model}: {sec:.0f}")
     m = harness.market_eval(con, feats, models)
     print("\n== vs market (settled logged lines) ==")
-    print(m.round(4).to_string(index=False) if not m.empty else "no settled lines yet - starts after Friday's games")
+    print(m.round(4).to_string(index=False) if not m.empty else "no settled lines yet")
     print(f"\nrun {res.run_id} saved ({len(res.rows):,} scored rows, {time.time() - t:.0f}s)")
 
 

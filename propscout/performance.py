@@ -203,6 +203,7 @@ def bet_record(con: duckdb.DuckDBPyConnection) -> dict:
     n_open = con.execute("SELECT count(*) FROM paper_bets WHERE NOT dry_run AND status = 'open'").fetchone()[0]
     if df.empty:
         return {"days": [], "weeks": [], "open": n_open, "clv": None}
+    df.loc[df["status"] == "void", "clv_p"] = float("nan")  # never in play, as in agent/record.py
     df["won"], df["lost"] = df["status"] == "won", df["status"] == "lost"
     agg = dict(bets=("status", "size"), won=("won", "sum"), lost=("lost", "sum"), staked=("stake", "sum"), pnl=("pnl", "sum"))
     days = df.groupby("game_date").agg(**agg).reset_index()

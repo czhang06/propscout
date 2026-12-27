@@ -26,6 +26,20 @@ def test_shifted_ewm_and_expanding():
     assert m[2] == 15 and m[4] == 5
 
 
+def test_roll_and_ewm_match_pandas_groupby_even_when_groups_are_interleaved():
+    rng = np.random.default_rng(0)
+    x = pd.DataFrame({"a": rng.normal(20, 6, 300), "b": rng.poisson(3, 300).astype(float)})
+    x.loc[rng.random(300) < 0.1, "a"] = np.nan
+    keys = pd.Series(rng.integers(0, 12, 300))
+    for how in ("mean", "sum", "std", "median"):
+        old = getattr(x.groupby(keys.values, sort=False).rolling(5, min_periods=1), how)()
+        pd.testing.assert_frame_equal(base.roll(x, keys, 5, how), old.reset_index(level=0, drop=True).sort_index(),
+                                      check_exact=True)
+    for how in ("mean", "sum"):
+        old = x.groupby(keys.values, sort=False).transform(lambda v: getattr(v.ewm(halflife=4, min_periods=1), how)())
+        pd.testing.assert_frame_equal(base.ewm(x, keys, 4, how), old, check_exact=True)
+
+
 def test_rest_days_and_travel():
     sched = pd.DataFrame({
         "game_id": ["a", "b", "c"], "season": "2024-25", "team_abbr": "BOS", "opp_abbr": ["NYK", "DEN", "LAL"],
@@ -41,6 +55,7 @@ def test_rest_days_and_travel():
     assert tc["games_in_4d"].tolist() == [1, 2, 3]
     assert tc.loc[1, "altitude"] == 1 and 2700 < tc.loc[1, "travel_km"] < 2900  # BOS -> DEN
     assert np.isnan(tc.loc[0, "pace_ewm"]) and tc.loc[1, "pace_ewm"] == 100.0  # own game excluded
+    assert np.isnan(tc.loc[0, "pace_l5"]) and tc.loc[1, "pace_l5"] == 100.0
 
 
 def test_opp_vs_tag_uses_only_earlier_dates():

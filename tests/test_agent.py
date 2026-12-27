@@ -55,13 +55,45 @@ def test_select_caps_stakes_and_skips_existing_bets():
 FACTS = {"bet_id": "b1", "player": "A B", "side": "over", "line": 24.5, "model_expected": 27.3,
          "model_prob_pct": 61.2, "market_prob_pct": 51.0, "stat": "points", "recent_avg_weighted": 25.8,
          "teammates_out": ["C D"], "largest_adjustments": [{"factor": "rotation minutes out", "value": 34.0,
-                                                           "effect_pct": 6.5}]}
+                                                           "effect_pct": 6.5, "supports_bet": True}],
+         "bet_wins_if": "25 or more points"}
 
 
 def test_number_guard():
     assert explain.numbers_ok("Over 24.5: expects 27.3, 61.2% vs 51%; 34 minutes out (+6.5%).", FACTS)
     assert not explain.numbers_ok("Over 24.5 because he averages 31 points.", FACTS)
     assert explain.numbers_ok(explain.template(FACTS), FACTS)
+
+
+def test_winning_results_in_words():
+    assert explain.wins_if("under", 1.5, "assists") == "0 or 1 assists"
+    assert explain.wins_if("under", 0.5, "assists") == "0 assists"
+    assert explain.wins_if("under", 24.5, "points") == "24 or fewer points"
+    assert explain.wins_if("over", 24.5, "points") == "25 or more points"
+    assert explain.wins_if("over", 5, "assists") == "6 or more assists (exactly 5 is refunded)"
+    assert explain.wins_if("under", 5, "assists") == "4 or fewer assists (exactly 5 is refunded)"
+
+
+def test_note_when_the_average_is_on_the_other_side_of_the_line():
+    note = explain.average_note
+    assert note("under", 1.5, 1.2, 0.6, 0.6) is None and note("over", 1.5, 1.8, 0.6, 0.6) is None
+    assert "big games pull it up" in note("under", 1.5, 1.77, 0.537, 0.537)
+    assert "corrected" in note("under", 24.5, 25.0, 0.54, 0.48)          # only the recalibration makes it an under
+    assert "more likely to lose" in note("under", 1.5, 1.9, 0.48, 0.48)
+    unknown = note("under", 1.5, 1.8, 0.54, None)                        # no raw probability: claim no cause
+    assert "big games" not in unknown and "corrected" not in unknown
+
+
+def test_factor_against_the_bet_is_marked_and_not_sold_as_a_reason():
+    glm = SimpleNamespace(_transform=lambda row: np.array([[1.0, 1.0]]), terms_=["min_ewm4", "tm_out_min"],
+                          params_=np.array([0.35, -0.06]))
+    row = pd.DataFrame({"min_ewm4": [35.6], "tm_out_min": [20.0]})
+    adj = explain.glm_adjustments(glm, row, "ast", "under")
+    assert [(a["effect_pct"] > 0, a["supports_bet"]) for a in adj] == [(True, False), (False, True)]
+    nobody_out = explain.glm_adjustments(glm, row.assign(tm_out_min=0.0), "ast", "under")
+    assert nobody_out[1]["factor"] == "no rotation teammates listed out"
+    text = explain.template({**FACTS, "side": "under", "largest_adjustments": adj})
+    assert "Against it: projected minutes" in text and "For the bet: rotation minutes" in text
 
 
 class FakeLLM:
@@ -80,6 +112,12 @@ def test_llm_text_used_only_when_numbers_check_out():
     assert good["b1"][1] == "llm"
     bad = explain.explain_all([FACTS], client=FakeLLM("Over 24.5: he scored 40 last night."))
     assert bad["b1"][1] == "template"
+
+
+def test_bets_the_llm_skips_get_a_template_and_a_warning(caplog):
+    out = explain.explain_all([FACTS, {**FACTS, "bet_id": "b2"}], client=FakeLLM("Over 24.5: model 61.2%."))
+    assert (out["b1"][1], out["b2"][1]) == ("llm", "template")
+    assert "1 of 2 bets" in caplog.text
 
 
 # ------------------------------------------------------------------ scorer
@@ -289,4 +327,4 @@ def test_public_demo_drops_sportsbook_prices(tmp_path):
     text = "".join(f.read_text() for f in out.rglob("*.json"))
     for k in ("odds", "american", "report_path"):
         assert k not in text
-    assert json.loads((out / "players" / "1.json").read_text())["bets"][0] == {"line": 12.5, "market_p": 0.486}
+    assert json.loads((out / "players" / "1.json").read_text())["bets"][0] == {"line": 12.5, "market_p": 0.49}  # rounded: the exact chance gives the price away

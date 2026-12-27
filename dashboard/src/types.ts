@@ -1,6 +1,7 @@
 export type Meta = {
-  generated_at: string; season: string; bankroll: number; open_exposure: number;
+  generated_at: string; season: string; bankroll: number; open_exposure?: number;
   n_players: number; last_run: string | null; games_in_db: number; player_games: number;
+  bets_needed?: number;
 };
 
 export type ClusterPlayer = {
@@ -31,7 +32,7 @@ export type Game = {
 export type Bet = {
   bet_id?: string; placed_at?: string; player_id?: number; player_name?: string; team_abbr?: string; opp_abbr?: string;
   tip_utc?: string; stat: string; side: string; line: number; odds_american: number; model_mean?: number;
-  model_p: number; market_p: number; edge: number; ev?: number; stake: number; status: string; actual?: number | null;
+  model_p: number; market_p: number; edge: number; ev?: number; stake?: number; status: string; actual?: number | null;
   pnl?: number | null; clv_p?: number | null; line_move?: number | null; explanation: string | null; dry_run: boolean;
   policy_version?: string;
 };
@@ -66,13 +67,13 @@ export type Today = {
   upcoming?: { tip_utc: string; games: number }[];
 };
 
-export type Summary = { bets: number; won: number | null; lost: number | null; staked: number | null; pnl: number | null; avg_clv_p: number | null; avg_line_move: number | null; beat_close_rate: number | null; roi: number | null };
+export type Summary = { bets: number; won: number | null; lost: number | null; staked: number | null; pnl: number | null; avg_clv_p: number | null; clv_n?: number | null; avg_line_move: number | null; beat_close_rate: number | null; roi: number | null };
 export type PolicyScore = {
   policy_version: string; first_bet: string; last_bet: string; bets: number; open: number; won: number; lost: number;
   staked: number; pnl: number; roi: number | null; roi_lo: number | null; roi_hi: number | null;
   clv: number | null; clv_lo: number | null; clv_hi: number | null;
 };
-export type Bets = { summary: Summary; summary_dry: Summary; current_policy?: string; by_policy?: PolicyScore[]; ledger: { ts: string; event: string; amount: number; balance: number }[]; bets: Bet[] };
+export type Bets = { summary: Summary; summary_dry: Summary; current_policy?: string; by_policy?: PolicyScore[]; ledger: { ts: string; event: string; amount: number; balance: number; settled?: number }[]; bets: Bet[] };
 
 export type EvalRow = { model: string; stat: string; metric: string; value: number; ci_lo: number | null; ci_hi: number | null; n: number };
 export type RelRow = { model: string; stat: string; kind: string; bin_lo: number; n: number; mean_pred: number | null; observed: number | null };

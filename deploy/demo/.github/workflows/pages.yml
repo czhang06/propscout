@@ -44,6 +44,7 @@ jobs:
           cp -r data src/dashboard/dist/data
           # odds must never be published
           if grep -rlE '"(odds|[a-z_]*_american)":' src/dashboard/dist/data; then echo "odds found in data/"; exit 1; fi
+          if grep -rlP '"explanation":"[^"]*(?<![\w.])[+\-]\d{3,}(?!\d|\.\d|%)' src/dashboard/dist/data; then echo "a price is quoted in an explanation"; exit 1; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: src/dashboard/dist

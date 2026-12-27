@@ -16,7 +16,6 @@ import warnings
 
 import numpy as np
 import pandas as pd
-import statsmodels.api as sm
 
 from ..eval import dist as D
 
@@ -83,6 +82,7 @@ class CountRegression:
 
     # --------------------------------------------------------------- fit / predict
     def fit(self, train: pd.DataFrame, stat: str) -> None:
+        import statsmodels.api as sm  # slow to import, and only fitting needs it
         train = train.dropna(subset=[stat])
         if len(train) > self.max_train_rows:  # most recent rows: roles and pace drift over time
             train = train.sort_values("game_date").tail(self.max_train_rows)

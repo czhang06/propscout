@@ -12,8 +12,8 @@ import hashlib
 import json
 import logging
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
-import anthropic
 import duckdb
 import joblib
 import numpy as np
@@ -21,6 +21,9 @@ import pandas as pd
 from pydantic import BaseModel
 
 from . import cluster
+
+if TYPE_CHECKING:  # slow to import, so loaded only when a call is made (features and export import this module)
+    import anthropic
 
 log = logging.getLogger(__name__)
 
@@ -181,7 +184,9 @@ def label_roles(con: duckdb.DuckDBPyConnection, season: str | None = None, force
         if have == m["k"] and not force:
             status[axis] = "cached"
             continue
-        client = client or anthropic.Anthropic()
+        if client is None:
+            import anthropic
+            client = anthropic.Anthropic()
         out = _call(client, prompt)
         got = {t.tag_id for t in out.tags}
         if got != set(range(m["k"])):
@@ -231,7 +236,9 @@ def label_families(con: duckdb.DuckDBPyConnection, axis: str, m: dict, version: 
         return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
     schema = obj({"families": {"type": "array", "items": obj({"family_id": {"type": "integer"},
                                                                "name": {"type": "string"}})}})
-    client = client or anthropic.Anthropic()
+    if client is None:
+        import anthropic
+        client = anthropic.Anthropic()
     resp = client.beta.messages.create(
         model=MODEL, max_tokens=2000, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         system=FAMILY_SYSTEM, messages=[{"role": "user", "content": prompt}],

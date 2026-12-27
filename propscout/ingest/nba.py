@@ -146,18 +146,31 @@ def ingest_schedule(con: duckdb.DuckDBPyConnection, season: str, ttl: float | No
     return db.upsert(con, "games", out)
 
 
+class NoBoxScore(Exception):
+    """stats.nba.com answered, but without players. Not an outage."""
+
+
 def _starters_for_game(game_id: str) -> pd.DataFrame:
+    def has_players(raw: dict) -> bool:
+        bs = raw.get("boxScoreTraditional") or {}
+        return any((bs.get(side) or {}).get("players") for side in ("homeTeam", "awayTeam"))
+
     def fetch():
         def call():
             NBA_LIMITER.wait()
             return boxscoretraditionalv3.BoxScoreTraditionalV3(game_id=game_id, timeout=60).get_dict()
-        return retry(call, what=f"boxscore {game_id}")
+        data = retry(call, what=f"boxscore {game_id}")
+        if not has_players(data):
+            raise NoBoxScore(game_id)  # raised here so the empty answer isn't cached
+        return data
 
     raw = CACHE.get_json("boxscore", {"game_id": game_id}, fetch, ttl=None)
+    if not has_players(raw):
+        raise NoBoxScore(game_id)
     rows = []
-    bs = raw.get("boxScoreTraditional", {})
+    bs = raw["boxScoreTraditional"]
     for side in ("homeTeam", "awayTeam"):
-        for p in bs.get(side, {}).get("players", []):
+        for p in (bs.get(side) or {}).get("players") or []:
             pos = (p.get("position") or "").strip()
             rows.append({"game_id": game_id, "player_id": int(p["personId"]),
                          "starter": bool(pos), "start_position": pos or None,
@@ -178,6 +191,8 @@ def ingest_starters(con: duckdb.DuckDBPyConnection, season: str, max_games: int 
         try:
             n += db.upsert(con, "player_starts", _starters_for_game(gid))
             failed = 0
+        except NoBoxScore:  # says nothing about the other games; a new empty answer isn't cached, so it is asked again
+            log.warning("starters %s: the box score has no players yet", gid)
         except Exception as e:
             log.error("starters %s failed: %s", gid, e)
             failed += 1

@@ -16,6 +16,7 @@ from datetime import date
 import duckdb
 import numpy as np
 import pandas as pd
+from pandas.api.indexers import BaseIndexer
 
 BOX_STATS = ["min", "pts", "reb", "ast", "stl", "blk", "fg3m", "fg3a", "fga", "fta", "tov", "oreb", "dreb"]
 TARGETS = ["pts", "reb", "ast", "stl", "blk", "fg3m", "pra"]
@@ -90,14 +91,28 @@ def shift(df: pd.DataFrame, cols: list[str], by: str | list = "player_id") -> pd
     return df.groupby(by, sort=False)[cols].shift(1)
 
 
+class _Windows(BaseIndexer):
+    """Rolling windows given as ready-made start and end positions."""
+
+    def get_window_bounds(self, num_values=0, min_periods=None, center=None, closed=None, step=None):
+        return self.start, self.end
+
+
 def roll(shifted: pd.DataFrame, keys: pd.Series, window: int, how: str = "mean") -> pd.DataFrame:
-    r = getattr(shifted.groupby(keys.values, sort=False).rolling(window, min_periods=1), how)()
-    return r.reset_index(level=0, drop=True).reindex(shifted.index)
+    """Same numbers as shifted.groupby(keys).rolling(window), which works out every group's windows
+    again for each column. Here they are worked out once and never reach into another group."""
+    codes = pd.factorize(keys.values)[0]
+    order = np.argsort(codes, kind="stable")  # a no-op for frames already sorted by key
+    x, codes = shifted.iloc[order], codes[order]
+    i = np.arange(len(codes), dtype=np.int64)
+    group_start = np.searchsorted(codes, codes)
+    windows = _Windows(start=np.maximum(i - window + 1, group_start), end=i + 1)
+    return getattr(x.rolling(windows, min_periods=1), how)().reindex(shifted.index)
 
 
 def ewm(shifted: pd.DataFrame, keys: pd.Series, halflife: float, how: str = "mean") -> pd.DataFrame:
-    return shifted.groupby(keys.values, sort=False).transform(
-        lambda x: getattr(x.ewm(halflife=halflife, min_periods=1), how)())
+    r = getattr(shifted.groupby(keys.values, sort=False).ewm(halflife=halflife, min_periods=1), how)()
+    return r.reset_index(level=0, drop=True).reindex(shifted.index)
 
 
 def expanding_mean(shifted: pd.DataFrame, keys: list[pd.Series]) -> pd.DataFrame:

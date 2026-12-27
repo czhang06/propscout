@@ -15,11 +15,11 @@ const ci = (v: number | null, lo: number | null, hi: number | null) =>
 /** Balance at the end of each day (Eastern) that had an entry. */
 function BankrollChart({ ledger }: { ledger: B["ledger"] }) {
   const days = new Map<string, { balance: number; change: number; settled: number }>();
-  ledger.forEach((l) => {
+  ledger.forEach((l) => { // the public demo has one row a day, with `settled` bets in it
     const d = new Date(utc(l.ts)).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
     const cur = days.get(d) ?? { balance: 0, change: 0, settled: 0 };
     const settle = l.event === "settle";
-    days.set(d, { balance: l.balance, change: cur.change + (settle ? l.amount : 0), settled: cur.settled + (settle ? 1 : 0) });
+    days.set(d, { balance: l.balance, change: cur.change + (settle ? l.amount : 0), settled: cur.settled + (settle ? l.settled ?? 1 : 0) });
   });
   if (days.size < 2) return <div className="empty">The bankroll curve appears once paper bets settle.</div>;
   const points = [...days].map(([d, v]) => ({
@@ -56,7 +56,7 @@ export default function Bets() {
         <Tile label="Settled" value={s.bets ?? 0} sub={s.won != null ? `${s.won} won · ${s.lost} lost` : "none yet"} />
         <Tile label="Profit" value={s.pnl != null ? `${fmt.signed(s.pnl)} u` : "-"} sub={s.roi != null ? `ROI ${fmt.signedPct(s.roi)}` : undefined} />
         <Tile label="Average closing-line value" value={s.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"} sub="how far the market moved toward our side after we bet" />
-        <Tile label="Bets that beat the close" value={s.beat_close_rate != null ? fmt.pct(s.beat_close_rate, 0) : "-"} sub="share of bets with a positive closing-line value" />
+        <Tile label="Bets that beat the close" value={s.beat_close_rate != null ? fmt.pct(s.beat_close_rate, 0) : "-"} sub="share with a positive closing-line value, of the bets with a closing price" />
       </div>
       {!dry && (
         <div className="card section">
@@ -74,7 +74,7 @@ export default function Bets() {
                   <td><b>{POLICY_LABEL[p.policy_version] ?? p.policy_version}</b>{p.policy_version === data.current_policy && <span className="muted small"> · current</span>}</td>
                   <td className="muted small">{fmt.date(p.first_bet)} – {fmt.date(p.last_bet)}</td>
                   <td className="num">{p.bets} <span className="muted small">({p.won}–{p.lost}{p.open ? `, ${p.open} open` : ""})</span></td>
-                  <td className="num">{fmt.signed(p.pnl)} u</td>
+                  <td className="num">{p.pnl != null ? `${fmt.signed(p.pnl)} u` : "-"}</td>
                   <td className="num">{ci(p.roi, p.roi_lo, p.roi_hi)}</td>
                   <td className="num">{ci(p.clv, p.clv_lo, p.clv_hi)}</td>
                 </tr>
@@ -107,25 +107,25 @@ export default function Bets() {
               <li key={b.bet_id} className={isOld(b) ? "old" : ""}>
                 <div className="betrow"><b><PlayerLink id={b.player_id} stat={b.stat} from="bets">{b.player_name}</PlayerLink></b><Status s={b.status} /></div>
                 <div className="betrow"><span>{b.side} {b.line} {STAT_NAME[b.stat]}{b.actual != null && <span className="muted"> · got {b.actual}</span>}</span>
-                  <b>{b.pnl != null ? `${fmt.signed(b.pnl, 2)} u` : "-"}</b></div>
-                <div className="muted small">{fmt.time(b.placed_at)}{!PUBLIC_DEMO && ` · ${fmt.odds(b.odds_american)}`} · stake {fmt.n(b.stake, 2)} · edge {fmt.signedPct(b.edge)} · {b.policy_version ?? "-"}</div>
+                  {!PUBLIC_DEMO && <b>{b.pnl != null ? `${fmt.signed(b.pnl, 2)} u` : "-"}</b>}</div>
+                <div className="muted small">{fmt.time(b.placed_at)}{!PUBLIC_DEMO && ` · ${fmt.odds(b.odds_american)}`}{!PUBLIC_DEMO && ` · stake ${fmt.n(b.stake, 2)}`} · edge {fmt.signedPct(b.edge)} · {b.policy_version ?? "-"}</div>
                 {b.explanation && <details className="why"><summary>Why this bet</summary><div className="explain">{b.explanation}</div></details>}
               </li>
             ))}
           </ul>
           <div className="tablewrap bettable" tabIndex={0} role="region" aria-label="Table (scrolls sideways on small screens)"><table className="t">
             <thead><tr><th>Placed</th><th>Player</th><th>Bet</th>{!PUBLIC_DEMO && <th className="num">Odds</th>}<th className="num">Edge</th>
-              <th className="num">Stake</th><th>Policy</th><th>Status</th><th className="num">Result</th><th className="num">P&amp;L</th><th><span className="sr">Why</span></th></tr></thead>
+              {!PUBLIC_DEMO && <th className="num">Stake</th>}<th>Policy</th><th>Status</th><th className="num">Result</th>{!PUBLIC_DEMO && <th className="num">P&amp;L</th>}<th><span className="sr">Why</span></th></tr></thead>
             <tbody>{shown.map((b) => (<Fragment key={b.bet_id}>
               <tr className={`${b.explanation ? "link" : ""} ${isOld(b) ? "old" : ""}`} onClick={() => b.explanation && toggle(b.bet_id)}>
                 <td>{fmt.time(b.placed_at)}</td><td><PlayerLink id={b.player_id} stat={b.stat} from="bets">{b.player_name}</PlayerLink></td><td>{b.side} {b.line} {STAT_NAME[b.stat]}</td>
                 {!PUBLIC_DEMO && <td className="num">{fmt.odds(b.odds_american)}</td>}<td className="num">{fmt.signedPct(b.edge)}</td>
-                <td className="num">{fmt.n(b.stake, 2)}</td><td className="muted">{b.policy_version ?? "-"}</td><td><Status s={b.status} /></td>
-                <td className="num">{b.actual ?? "-"}</td><td className="num">{b.pnl != null ? fmt.signed(b.pnl, 2) : "-"}</td>
+                {!PUBLIC_DEMO && <td className="num">{fmt.n(b.stake, 2)}</td>}<td className="muted">{b.policy_version ?? "-"}</td><td><Status s={b.status} /></td>
+                <td className="num">{b.actual ?? "-"}</td>{!PUBLIC_DEMO && <td className="num">{b.pnl != null ? fmt.signed(b.pnl, 2) : "-"}</td>}
                 <td>{b.explanation && <button className="whybtn" aria-expanded={open === b.bet_id} aria-label={`Why this bet: ${b.player_name}`}
                                               onClick={(e) => { e.stopPropagation(); toggle(b.bet_id); }}>Why</button>}</td>
               </tr>
-              {open === b.bet_id && <tr><td colSpan={PUBLIC_DEMO ? 10 : 11} className="explain">{b.explanation}</td></tr>}
+              {open === b.bet_id && <tr><td colSpan={PUBLIC_DEMO ? 8 : 11} className="explain">{b.explanation}</td></tr>}
             </Fragment>))}</tbody>
           </table></div>
           {rows.length > PREVIEW && !all && <button className="more" onClick={() => setAll(true)}>Show all {rows.length} bets</button>}

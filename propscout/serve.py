@@ -24,7 +24,7 @@ PORT = 5180
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
-        # Liveness/readiness probe: the site is built and the data export exists.
+        # Liveness/readiness probe: the site is built. It doesn't check the data export.
         if self.path.split("?", 1)[0] == "/healthz":
             ok = (DIST / "index.html").exists()
             body = b"ok" if ok else b"dashboard not built"

@@ -1,8 +1,8 @@
 """Export JSON snapshots for the dashboard (dashboard/public/data/).
 
 The web app only reads these files, never the database, so it can't block the
-scheduled tick and can be hosted as a static site. Called after each agent run
-and nightly job, or by hand with `propscout export`.
+scheduled tick and can be hosted as a static site. Called by the tick after
+each pick run, nightly job and monitor run, or by hand with `propscout export`.
 """
 from __future__ import annotations
 
@@ -43,6 +43,8 @@ FEATURE_LABELS = {
     "pf36": "Fouls per 36", "mpg": "Minutes per game", "start_rate": "Share of games started",
 }
 N_SIMILAR = 6
+MIN_PROFILE_MINUTES = 150  # season minutes before a player gets a dot and a page
+MIN_PROFILES = 50
 _EXTRA_LABELS = {"pts_cv": "points game-to-game variation", "min_pg": "minutes per game", "pts_pg": "points per game",
                  "reb_pg": "rebounds per game", "ast_pg": "assists per game", "fg3m_pg": "threes per game"}
 
@@ -129,7 +131,13 @@ def _records(df: pd.DataFrame) -> list[dict]:
 
 
 def _current_season(con) -> str:
-    return con.execute("SELECT max(season) FROM player_games").fetchall()[0][0]
+    """The newest season with enough players past MIN_PROFILE_MINUTES to draw the player pages: for
+    the first week or so of a season that is still the one before."""
+    row = con.execute("""SELECT max(season) FROM (
+                             SELECT season FROM (SELECT season, player_id FROM player_games GROUP BY ALL
+                                                 HAVING sum(min) >= ?)
+                             GROUP BY season HAVING count(*) >= ?)""", [MIN_PROFILE_MINUTES, MIN_PROFILES]).fetchone()
+    return row[0] or con.execute("SELECT max(season) FROM player_games").fetchone()[0]
 
 
 # ------------------------------------------------------------------ sections
@@ -137,7 +145,7 @@ def clusters(con, season: str) -> dict:
     from .features.roles import cluster, llm_label
     models = joblib.load(cluster.MODEL_PATH)
     # Fixed row order: t-SNE (and so the map) depends on it.
-    prof = llm_label.season_profiles(con, season, min_minutes=150).sort_values("player_id").reset_index(drop=True)
+    prof = llm_label.season_profiles(con, season, min_minutes=MIN_PROFILE_MINUTES).sort_values("player_id").reset_index(drop=True)
     team = dict(con.execute("SELECT player_id, arg_max(team_abbr, game_date) FROM player_games WHERE season = ? "
                             "GROUP BY 1", [season]).fetchall())
     names = llm_label.tag_names(con)
@@ -287,18 +295,39 @@ def today(con) -> dict:
                             "over_american", "under_american", "model_mean", "p_over_model", "p_over_fair",
                             "edge_over"]])
     bets = con.execute("SELECT * FROM paper_bets WHERE run_id = ? ORDER BY ev DESC", [r["run_id"]]).df()
-    return {"run": r.to_dict(), "leans": leans, "decisions": decisions(con, r["run_id"]), "upcoming": upcoming,
+    return {"run": r.to_dict(), "leans": leans, "decisions": slate_decisions(con, r), "upcoming": upcoming,
             "bets": _records(bets[["bet_id", "player_id", "player_name", "team_abbr", "opp_abbr", "tip_utc", "stat",
                                    "side", "line", "odds_american", "model_mean", "model_p", "market_p", "edge", "ev",
                                    "stake", "status", "explanation", "dry_run"]]) if not bets.empty else []}
 
 
+def slate_decisions(con, run) -> list[dict]:
+    """Decisions of every run on the latest run's slate: the newest one for each prop, except
+    that a bet stays and a run too late to bet doesn't replace one in time (each run only prices the next games, and the first ones often use up the
+    day's stake cap)."""
+    same = "= 'dry'" if run["run_type"] == "dry" else "<> 'dry'"
+    ids = con.execute(f"SELECT run_id FROM agent_runs WHERE slate_date = ? AND run_type {same} ORDER BY started_at",
+                      [run["slate_date"]]).fetchall()
+    props: dict[tuple, dict] = {}
+    for (run_id,) in ids:
+        for d in decisions(con, run_id):
+            key = (d["game_id"], d["player_id"], d["stat"])
+            old = props.get(key)
+            if old is None or d["decision"] == "bet" or (old["decision"] != "bet" and (old["late"] or not d["late"])):
+                props[key] = d
+    return _in_order(list(props.values()))
+
+
+def _in_order(rows: list[dict]) -> list[dict]:
+    return sorted(rows, key=lambda d: (d["tip_utc"], d["game_id"], d["decision"] != "bet", -abs(d["edge"])))
+
+
 def decisions(con, run_id: str) -> list[dict]:
     """Every prop the agent priced in a run, with what it decided and why, in plain words.
 
-    One row per (game, player, stat): the side/book the policy would consider first
-    (best expected value). The reason is the first policy rule that row fails, in the
-    order a reader would care about; rows with a paper bet are 'bet'.
+    One row per (game, player, stat): the side/book that was bet, or else the best expected
+    value among those that pass the policy, or else among all. The reason is the first policy
+    rule that row fails; rows with a paper bet are 'bet'.
     """
     from .agent.policy import Policy
     from .eval.market import american_to_decimal
@@ -321,33 +350,48 @@ def decisions(con, run_id: str) -> list[dict]:
     b = american_to_decimal(c["odds"]) - 1
     c["edge"] = c["model_p"] - c["market_p"]
     c["ev"] = c["model_p"] * b - (1 - c["model_p"])
-    best = c.sort_values("ev", ascending=False).drop_duplicates(["game_id", "player_id", "stat"])
-    bets = con.execute("SELECT game_id, player_id, stat, side, line, stake, odds_american, explanation, status "
+    bets = con.execute("SELECT game_id, player_id, stat, side, book, line, stake, odds_american, explanation, status "
                        "FROM paper_bets WHERE run_id = ?", [run_id]).df()
     bet_key = {(g, int(pl), s): r for g, pl, s, r in zip(bets["game_id"], bets["player_id"], bets["stat"],
                                                          bets.to_dict("records"))}
+    taken = set(zip(bets["game_id"], bets["player_id"].astype(int), bets["stat"], bets["side"], bets["book"], bets["line"]))
+    c["was_bet"] = [k in taken for k in zip(c["game_id"], c["player_id"].astype(int), c["stat"], c["side"], c["book"], c["line"])]
+    run = con.execute("SELECT run_type, started_at FROM agent_runs WHERE run_id = ?", [run_id]).fetchone()
+    bet_after = run[1] + timedelta(minutes=config.CUTOFF_MINUTES) if run and run[0] == "pick" else None
+
+    def failed(r) -> list[str]:
+        """Every rule the row fails, in the order a reader cares about. The first is "the"
+        reason; the rest matter too (a prop waiting for the injury report may also have an
+        edge above the cap, so it would still be passed once the report arrives)."""
+        out = []
+        if bet_after is not None and r.tip_utc <= bet_after:
+            out.append("Priced too close to tip-off to bet: the injury news may already be in the line.")
+        if not getattr(r, "min_ewm4", 0) >= pol.min_proj_minutes:
+            out.append(f"Projected {getattr(r, 'min_ewm4', 0):.0f} minutes: not a rotation player.")
+        if (getattr(r, "own_status_code", 0) or 0) > pol.max_own_status:
+            out.append("Listed questionable or worse on the injury report.")
+        if pol.require_report and not getattr(r, "report_ok", 0) == 1:
+            out.append("No injury report in force yet; waits for the run 60 minutes before tip-off.")
+        if r.edge > pol.max_edge:
+            out.append(f"Edge above the {pol.max_edge:.0%} cap: too large to trust, the market likely knows something (often injury news).")
+        elif r.edge < pol.min_edge:
+            out.append("Model and market roughly agree; no edge worth taking.")
+        elif r.ev < pol.min_ev:
+            out.append("The price is too short for the edge.")
+        if not (pol.p_min <= r.model_p <= pol.p_max):
+            out.append("Probability too extreme to size safely.")
+        if getattr(r, "overround", 0) > pol.max_overround:
+            out.append("The book's margin on this prop is too large.")
+        return out
+
+    # Like the policy: the best price among the rows that pass every rule, if any does.
+    c["fails"] = [failed(r) for r in c.itertuples()]
+    c["passes"] = [not f for f in c["fails"]]
+    best = c.sort_values(["was_bet", "passes", "ev"], ascending=False).drop_duplicates(["game_id", "player_id", "stat"])
     out = []
     for r in best.itertuples():
         bet = bet_key.get((r.game_id, int(r.player_id), r.stat))
-        report_ok = bool(getattr(r, "report_ok", 0) or 0)
-        # Every rule the prop fails, in the order a reader cares about. The first is "the"
-        # reason; the rest matter too (a prop waiting for the injury report may also have an
-        # edge above the cap, so it would still be passed once the report arrives).
-        fails = []
-        if (getattr(r, "min_ewm4", 0) or 0) < pol.min_proj_minutes:
-            fails.append(f"Projected {r.min_ewm4:.0f} minutes: not a rotation player.")
-        if (getattr(r, "own_status_code", 0) or 0) > pol.max_own_status:
-            fails.append("Listed questionable or worse on the injury report.")
-        if pol.require_report and not report_ok:
-            fails.append("No injury report in force yet; waits for the run 60 minutes before tip-off.")
-        if r.edge > pol.max_edge:
-            fails.append("Edge above the 15% cap: too large to trust, the market likely knows something (often injury news).")
-        elif r.edge < pol.min_edge:
-            fails.append("Model and market roughly agree; no edge worth taking.")
-        elif r.ev < pol.min_ev:
-            fails.append("The price is too short for the edge.")
-        if not (pol.p_min <= r.model_p <= pol.p_max):
-            fails.append("Probability too extreme to size safely.")
+        fails = r.fails
         if bet:
             decision, reasons = "bet", ["Clear edge over the no-vig market at a fair price."]
         elif fails:
@@ -356,6 +400,7 @@ def decisions(con, run_id: str) -> list[dict]:
             decision, reasons = "pass", ["Passed the rules but the daily stake cap or an earlier bet came first."]
         reason = reasons[0]
         out.append({
+            "late": bet_after is not None and r.tip_utc <= bet_after,
             "game_id": r.game_id, "tip_utc": r.tip_utc, "home": getattr(r, "home_abbr", None),
             "away": getattr(r, "away_abbr", None), "player_id": int(r.player_id), "player_name": r.player_name,
             "team": getattr(r, "team_abbr", None), "stat": r.stat, "line": float(r.line), "book": r.book,
@@ -365,8 +410,7 @@ def decisions(con, run_id: str) -> list[dict]:
             "decision": decision, "reason": reason, "reasons": reasons, "stake": float(bet["stake"]) if bet else None,
             "explanation": bet["explanation"] if bet else None, "status": bet["status"] if bet else None,
         })
-    out.sort(key=lambda d: (d["tip_utc"], d["game_id"], d["decision"] != "bet", -abs(d["edge"])))
-    return out
+    return _in_order(out)
 
 
 def bets_section(con) -> dict:
@@ -432,7 +476,7 @@ def export_all(con: duckdb.DuckDBPyConnection) -> dict:
     from .agent import bankroll
     meta = {"generated_at": datetime.now(timezone.utc).replace(tzinfo=None), "season": season,
             "bankroll": bankroll.balance(con), "open_exposure": bankroll.open_exposure(con),
-            "n_players": n_players, "last_run": (t["run"] or {}).get("run_id"),
+            "n_players": n_players, "bets_needed": config.EDGE_BAR["min_settled_bets"], "last_run": (t["run"] or {}).get("run_id"),
             "games_in_db": con.execute("SELECT count(*) FROM games WHERE game_status = 3").fetchall()[0][0],
             "player_games": con.execute("SELECT count(*) FROM player_games").fetchall()[0][0]}
     _write("meta.json", meta)
