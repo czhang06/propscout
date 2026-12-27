@@ -166,8 +166,8 @@ export default function Today() {
       </div>
 
       {games.length === 0 && (
-        <div className="empty">Nothing matches these filters.
-          <div className="clear"><button className="chip on" onClick={clear}>Clear filters</button></div>
+        <div className="empty">{all.length ? "Nothing matches these filters." : "No props priced yet."}
+          {all.length > 0 && <div className="clear"><button className="chip on" onClick={clear}>Clear filters</button></div>}
         </div>
       )}
       {games.map(([gid, rows]) => {

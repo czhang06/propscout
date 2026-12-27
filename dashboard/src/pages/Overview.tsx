@@ -13,10 +13,11 @@ const RUN_NOTE: Record<string, string> = {
 const slateDay = (s: string) => new Date(s.slice(0, 10) + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 /** The agent's most recent check of the slate, in plain words. */
-function LatestRun({ today }: { today: Today | null | undefined }) {
-  const run = today?.run;
+function LatestRun({ today }: { today: Today | null }) {
+  if (!today) return <><h2>Agent's latest check</h2><div className="muted">Not loaded.</div></>;
+  const run = today.run;
   if (!run) return <><h2>Agent's latest check</h2><div className="muted">The agent hasn't run yet.</div></>;
-  const ds = today?.decisions ?? [];
+  const ds = today.decisions ?? [];
   // Why it passed: the most common reason among the props it didn't bet.
   const reasons = new Map<string, number>();
   ds.filter((d) => d.decision === "pass").forEach((d) => reasons.set(d.reason, (reasons.get(d.reason) ?? 0) + 1));
@@ -88,6 +89,7 @@ export default function Overview() {
   const rows = models?.main?.results ?? [];
   const lgbm = (stat: string) => rows.find((r) => r.model === "lgbm_nb" && r.stat === stat && r.metric === "delta_nll");
   const needed = meta.bets_needed ?? 400;
+  const measured = s?.clv_n ?? 0; // the bar counts bets with a closing price to compare with (agent/record.py)
   const wins = ["pts", "pra", "reb", "ast", "fg3m", "stl", "blk"].filter((st) => (lgbm(st)?.ci_hi ?? 1) < 0).length;
 
   return (
@@ -97,17 +99,17 @@ export default function Overview() {
       <div className="grid g4">
         <Tile label="Virtual bankroll" value={`${Math.round(meta.bankroll).toLocaleString()} u`}
               sub={meta.open_exposure ? `${fmt.n(meta.open_exposure)} u in open bets` : "start: 1,000 units"} />
-        <Tile label="Settled paper bets" value={s?.bets ?? 0}
-              sub={<>
+        <Tile label="Settled paper bets" value={s ? s.bets ?? 0 : "-"}
+              sub={s && <>
                 {/* Goal-gradient: how close the record is to telling anything about returns */}
-                <div className="goal" role="progressbar" aria-label={`Settled bets toward the ${needed} needed to judge returns`} aria-valuemin={0} aria-valuemax={needed} aria-valuenow={s?.bets ?? 0}>
-                  <span style={{ width: `${Math.min(100, ((s?.bets ?? 0) / needed) * 100)}%` }} />
+                <div className="goal" role="progressbar" aria-label={`Settled bets with a closing price, toward the ${needed} needed to judge returns`} aria-valuemin={0} aria-valuemax={needed} aria-valuenow={measured}>
+                  <span style={{ width: `${Math.min(100, (measured / needed) * 100)}%` }} />
                 </div>
-                {s?.roi != null ? `ROI ${fmt.signedPct(s.roi)} · ` : ""}{Math.max(0, needed - (s?.bets ?? 0))} more until returns mean much
+                {s.roi != null ? `ROI ${fmt.signedPct(s.roi)} · ` : ""}{measured} of the {needed} with a closing price needed to judge returns
               </>} />
         <Tile label="Average closing-line value" value={s?.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"}
               sub="how far the market moved toward our side after we bet (the best early sign of a real edge)" />
-        <Tile label="Beats a simple average" value={`${wins} of 7`} sub="stats where the model clearly predicts better than each player's recent average" />
+        <Tile label="Beats a simple average" value={rows.length ? `${wins} of 7` : "-"} sub="stats where the model clearly predicts better than each player's recent average" />
       </div>
 
       <div className="card section">

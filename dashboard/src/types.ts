@@ -67,7 +67,7 @@ export type Today = {
   upcoming?: { tip_utc: string; games: number }[];
 };
 
-export type Summary = { bets: number; won: number | null; lost: number | null; staked: number | null; pnl: number | null; avg_clv_p: number | null; avg_line_move: number | null; beat_close_rate: number | null; roi: number | null };
+export type Summary = { bets: number; won: number | null; lost: number | null; staked: number | null; pnl: number | null; avg_clv_p: number | null; clv_n?: number | null; avg_line_move: number | null; beat_close_rate: number | null; roi: number | null };
 export type PolicyScore = {
   policy_version: string; first_bet: string; last_bet: string; bets: number; open: number; won: number; lost: number;
   staked: number; pnl: number; roi: number | null; roi_lo: number | null; roi_hi: number | null;

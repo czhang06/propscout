@@ -132,7 +132,8 @@ EOF
 Description=Daily PropScout image update
 
 [Timer]
-# 15:30 UTC = 10:30 ET (11:30 in daylight time): after the 05:00 ET nightly run, before the first pick windows.
+# 15:30 UTC = 10:30 ET (11:30 in daylight time): after the 05:00 ET nightly run, before the pick windows of all
+# but a few early games (tips before 16:45 UTC).
 # A tick already running keeps its old image until it exits.
 OnCalendar=*-*-* 15:30:00 UTC
 Persistent=true

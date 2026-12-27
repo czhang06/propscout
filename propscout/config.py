@@ -28,7 +28,8 @@ CUTOFF_MINUTES = 60
 # window, it may still start until this long before tip-off (a run has taken up to 31 minutes).
 # It then records predictions but places no bets: see agent/nodes.place_bets.
 PICK_LATEST_MINUTES = 40
-# The tick aims its closing-line snapshot at this many minutes before tip-off.
+# The closing-line snapshot is taken by the first tick from CLOSE_MINUTES + 12 to 2 minutes before
+# tip-off, so in practice about 20 minutes before.
 CLOSE_MINUTES = 10
 
 # Closing-line value (agent/clv.py). A snapshot older than this before tip is not a closing line.

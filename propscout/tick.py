@@ -5,7 +5,7 @@
           (fresh lines and injury report, predict, bet). If that window was missed or the
           run failed (one retry), it can still start until tip - PICK_LATEST_MINUTES, but
           past the cutoff it only records predictions
-  close   just before tip (tip - CLOSE_MINUTES): line snapshot (closing line)
+  close   the first tick from CLOSE_MINUTES + 12 to 2 minutes before tip: line snapshot (closing line)
   logs    first tick after 05:00 ET: refresh current-season game logs, starters and schedule,
           then learn.loop.nightly (settle bets; weekly learning loop)
   monitor once a week, after that week's last 'logs': score the finished week (monitor/)
@@ -92,7 +92,8 @@ def _run_pick_agent(con: duckdb.DuckDBPyConnection, now_utc: datetime) -> tuple[
 
 
 def _start_picks(con: duckdb.DuckDBPyConnection, keys: list[str], now_utc: datetime) -> None:
-    """A failed run is tried once more on a later tick (each try is a full price fetch). Recorded
+    """A failed run is tried once more on a later tick (each try costs a full price fetch, or two if it fails
+    after fetching). Recorded
     before the run, so a killed process counts as a try too."""
     for key in keys:
         _mark(con, "pick" if _done(con, "pick_try", key) else "pick_try", key, now_utc)

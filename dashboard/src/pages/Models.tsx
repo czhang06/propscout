@@ -10,7 +10,7 @@ const MODEL_LABEL: Record<string, string> = {
 };
 const MODEL_COLOR: Record<string, string> = { lgbm_nb: "var(--c1)", glm_poisson_nb2: "var(--c2)", baseline_recent_avg_nb: "var(--c3)" };
 
-const MODEL_NAME: Record<string, string> = { lgbm: "LightGBM (gradient-boosted trees)", glm: "Regression (GLM)" };
+const MODEL_NAME: Record<string, string> = { lgbm: "LightGBM (gradient-boosted trees)", glm: "Regression (GLM)", calibrator: "Calibration of P(over)" };
 
 export default function Models() {
   const { data, error } = useData<M>("models");

@@ -8,7 +8,7 @@ PropScout predicts the full distribution of an NBA player's box-score stats for 
 
 ## What it does
 
-1. **Ingest.** Six seasons of box scores (2021-22 on) and schedules via `nba_api`, plus the official NBA injury report PDFs. A line logger snapshots player-prop lines (SharpAPI free tier) several times a day: a morning open, a pick-time line and a close about 10 minutes before tip. `propscout tick` runs every 10 minutes (a systemd timer on a VM, or a Windows scheduled task) and does whatever is due.
+1. **Ingest.** Six seasons of box scores (2021-22 on) and schedules via `nba_api`, plus the official NBA injury report PDFs. A line logger snapshots player-prop lines (SharpAPI free tier) several times a day: a morning open, a pick-time line and a close about 20 minutes before tip. `propscout tick` runs every 10 minutes (a systemd timer on a VM, or a Windows scheduled task) and does whatever is due.
 2. **Features.** 259 features in 13 groups, all computed **as of 60 minutes before tip** (the cutoff), so a feature can never use information from after the bet would have been placed.
 3. **Models.** Each model returns a probability for every possible stat value (0, 1, 2, ...), not just a point estimate. P(over the line) comes from that distribution.
 4. **Agent.** A LangGraph workflow runs at each pick window: load the slate, fetch injuries and lines, build features, predict, apply the betting policy, write explanations, and save a report.
@@ -61,7 +61,7 @@ PropScout predicts the full distribution of an NBA player's box-score stats for 
 
 NLL per game on rotation players, 850 game dates from 2022-10, in rolling monthly splits. Negative differences are better than the baseline; brackets are 95% bootstrap CIs (the wider of the by-date and by-player intervals). "Synthetic-line log loss" scores P(over) on a made-up half-point line at each player's recent weighted average (rounded down, plus 0.5); 0.693 is a coin flip.
 
-LightGBM beats the baseline on all seven stats, with every CI excluding zero. Its 80% intervals contain the actual value 79-80% of the time, so its uncertainty is about right. The GLM beats the baseline on six of seven.
+LightGBM beats the baseline on all seven stats, with every CI excluding zero. Its 80% intervals contain the actual value 79-80% of the time, so the width of its ranges is about right; the shape is too right-skewed for points and PRA. The GLM beats the baseline on six of seven.
 
 These gains are real but small. An NLL improvement of 0.01-0.04 per game is what a few percent better probability looks like. On those synthetic lines, log loss for points goes from 0.692 (a coin flip) to 0.676. That is a model that knows something, not one that will obviously beat a sportsbook, which has the same information and more.
 
@@ -87,7 +87,7 @@ NLL change when the group is removed, in thousandths per game. ✓ = the group h
 - **Injuries is the biggest group for LightGBM** on all four stats, and for the GLM on points: who is out tonight, and how much each player gains when teammates sit.
 - **Minutes and form** come next, as you'd expect. In the GLM they lead elsewhere: form on PRA, minutes on rebounds and assists.
 - **Comparables did not help LightGBM** (no clear effect on points, PRA or assists, and it hurt rebounds), so the LightGBM champions leave them out. The GLM keeps them: they help points there, though only just.
-- **Archetypes made no clear difference to LightGBM** on any of the four stats (dropping them changed NLL by -0.0001 to +0.0007, every CI spanning zero), so the default config for a first champion leaves them out. Weekly refits keep each champion's own config, though, and by the note in `learn/ensemble_report.py` the champions live in December 2026 still include them; no weekly challenger tests LightGBM without them. The model already sees the raw stats the archetypes are built from; a label for the combination adds little. Archetypes are kept for the dashboard and explanations.
+- **Archetypes made no clear difference to LightGBM** on any of the four stats (dropping them changed NLL by -0.0001 to +0.0007, every CI spanning zero), so the default config for a first champion leaves them out. Weekly refits keep each champion's own config, though, and the four champions trained on 2026-12-14 still include them (`model_registry`); no weekly challenger tests LightGBM without them. The model already sees the raw stats the archetypes are built from; a label for the combination adds little. Archetypes are kept for the dashboard and explanations.
 - **Context (rest, travel, altitude) hurts the GLM** on points, PRA and rebounds, but is neutral in LightGBM. The likely reason is that a linear model applies these effects to everyone, while the trees can mostly ignore them.
 - **Role-matched opponent defence helps the GLM** on every stat but adds nothing to LightGBM, which can find those interactions itself.
 
@@ -151,7 +151,7 @@ The first day-ahead dry run leaned **under on 85% of points and PRA props**. The
 
 The fix: when there's no fresh report, use the team's **last known list of players out or doubtful** from the previous seven days, from reports printed before the cutoff only. The "report in force" flag stays off, so the policy still won't bet without a fresh report. After the fix, the average P(over) for points on the next day-ahead slate went from 42% to 46% (market: 50%).
 
-A smaller under lean of about 4 points of probability remains on points and PRA. It no longer comes from missing data. One explanation is that books shade popular overs, which would make a model calibrated to real outcomes lean under, and that would be an edge rather than a bug. Settled lines will show which.
+A smaller under lean remained on points and PRA, and it is a model error, not an edge: on settled lines the overs hit about as often as the market says. Two causes are known. Starter data was missing for games after 2026-11-25 (since backfilled), so `started_last` was empty in live predictions, and that input alone moved P(over) down by several points. The negative binomial is also too right-skewed for points, which puts too much probability just under the line.
 
 ## Betting results
 

@@ -182,7 +182,8 @@ def _schema() -> dict:
 
 
 def explain_all(facts: list[dict], client: anthropic.Anthropic | None = None) -> dict[str, tuple[str, str]]:
-    """{bet_id: (text, source)} with source 'llm' or 'template'. Never raises: the bets are already placed."""
+    """{bet_id: (text, source)} with source 'llm' or 'template'. An LLM failure
+    never raises: the bets are already placed."""
     out = {f["bet_id"]: (template(f), "template") for f in facts}
     if not facts:
         return out

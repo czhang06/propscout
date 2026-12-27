@@ -1,4 +1,7 @@
-"""Bugs found in the December 2026 code review: each test fails on the code before the fix."""
+"""Bugs found in the December 2026 code reviews.
+
+Don't run test_repeating_price_pages_stop on code from before its fix: it loops and fills memory.
+"""
 import json
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -337,3 +340,17 @@ def test_only_a_locked_database_skips_the_tick(monkeypatch, message, skipped):
         return cli.cmd_tick(None)
     with pytest.raises(duckdb.IOException):
         cli.cmd_tick(None)
+
+
+def test_a_calibrator_that_stops_helping_is_retired(con, monkeypatch):
+    con.execute("INSERT INTO model_registry (version, stat, model_type, status) VALUES ('old', 'pts', 'calibrator', 'active')")
+    n = 1000
+    p = [0.2 + 0.6 * (i % 10) / 9 for i in range(n)]
+    df = pd.DataFrame({"game_date": [date(2026, 11, 1) + timedelta(days=i // 25) for i in range(n)], "p_raw": p,
+                       "went_over": [float((i * 7919) % 1000 / 1000 < q) for i, q in enumerate(p)]})  # already calibrated
+    monkeypatch.setattr(recalibrate, "settled_predictions", lambda con, stat: df)
+    status = lambda: con.execute("SELECT status FROM model_registry WHERE version = 'old'").fetchone()[0]
+    monkeypatch.setattr(recalibrate, "MIN_TEST_DATES", 99)
+    assert recalibrate.fit(con, "pts")["decision"] == "skipped" and status() == "active"  # too few dates to tell
+    monkeypatch.setattr(recalibrate, "MIN_TEST_DATES", 10)
+    assert recalibrate.fit(con, "pts")["decision"] == "kept uncalibrated" and status() == "retired"

@@ -18,6 +18,12 @@ export default function Player({ id }: { id: string }) {
     return (STATS as readonly string[]).includes(s ?? "") ? (s as (typeof STATS)[number]) : "pts";
   });
   const from = routeQuery().get("from");
+  if (error?.includes("404")) return (
+    <div>
+      <a className="muted small" href={from ? `#/${from}` : "#/players"}>← Back to {BACK_TO[from ?? ""] ?? "player roles"}</a>
+      <div className="empty">No page for this player yet. Pages need 150 minutes played this season.</div>
+    </div>
+  );
   if (!p) return <Loading error={error} />;
   const games = p.games;
   const bars = games.map((g, i) => ({ x: i, y: g[stat] }));

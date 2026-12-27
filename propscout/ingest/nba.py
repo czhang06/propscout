@@ -191,7 +191,7 @@ def ingest_starters(con: duckdb.DuckDBPyConnection, season: str, max_games: int 
         try:
             n += db.upsert(con, "player_starts", _starters_for_game(gid))
             failed = 0
-        except NoBoxScore:  # says nothing about the other games; asked again tomorrow
+        except NoBoxScore:  # says nothing about the other games; a new empty answer isn't cached, so it is asked again
             log.warning("starters %s: the box score has no players yet", gid)
         except Exception as e:
             log.error("starters %s failed: %s", gid, e)

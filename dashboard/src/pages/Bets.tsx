@@ -56,7 +56,7 @@ export default function Bets() {
         <Tile label="Settled" value={s.bets ?? 0} sub={s.won != null ? `${s.won} won · ${s.lost} lost` : "none yet"} />
         <Tile label="Profit" value={s.pnl != null ? `${fmt.signed(s.pnl)} u` : "-"} sub={s.roi != null ? `ROI ${fmt.signedPct(s.roi)}` : undefined} />
         <Tile label="Average closing-line value" value={s.avg_clv_p != null ? fmt.signedPct(s.avg_clv_p) : "-"} sub="how far the market moved toward our side after we bet" />
-        <Tile label="Bets that beat the close" value={s.beat_close_rate != null ? fmt.pct(s.beat_close_rate, 0) : "-"} sub="share of bets with a positive closing-line value" />
+        <Tile label="Bets that beat the close" value={s.beat_close_rate != null ? fmt.pct(s.beat_close_rate, 0) : "-"} sub="share with a positive closing-line value, of the bets with a closing price" />
       </div>
       {!dry && (
         <div className="card section">
@@ -74,7 +74,7 @@ export default function Bets() {
                   <td><b>{POLICY_LABEL[p.policy_version] ?? p.policy_version}</b>{p.policy_version === data.current_policy && <span className="muted small"> · current</span>}</td>
                   <td className="muted small">{fmt.date(p.first_bet)} – {fmt.date(p.last_bet)}</td>
                   <td className="num">{p.bets} <span className="muted small">({p.won}–{p.lost}{p.open ? `, ${p.open} open` : ""})</span></td>
-                  <td className="num">{fmt.signed(p.pnl)} u</td>
+                  <td className="num">{p.pnl != null ? `${fmt.signed(p.pnl)} u` : "-"}</td>
                   <td className="num">{ci(p.roi, p.roi_lo, p.roi_hi)}</td>
                   <td className="num">{ci(p.clv, p.clv_lo, p.clv_hi)}</td>
                 </tr>
