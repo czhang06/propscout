@@ -241,6 +241,8 @@ def explain_bets(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     if bets.empty:
         return {"n_explained": 0}
     feats = pd.read_parquet(state["features_path"])
+    raw = pd.read_parquet(state["predictions_path"]).drop_duplicates(["game_id", "player_id", "stat", "book", "line"]) \
+        .set_index(["game_id", "player_id", "stat", "book", "line"])["p_over_raw"]
     from ..features.roles import llm_label
     names = llm_label.tag_names(ctx.con)
     glms = {s: registry.explainer(ctx.con, s) for s in bets["stat"].unique()}
@@ -248,7 +250,9 @@ def explain_bets(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     for _, b in bets.iterrows():
         row = feats[(feats["game_id"] == b["game_id"]) & (feats["player_id"] == b["player_id"])].head(1)
         outs = _out_teammates(ctx.con, b["game_id"], b["team_abbr"], state.get("injury_report"), feats)
-        facts.append(explain.facts_for(b, row, glms.get(b["stat"]), outs, names))
+        p_over = raw.get((b["game_id"], b["player_id"], b["stat"], b["book"], b["line"]))
+        p_raw = None if p_over is None else float(p_over if b["side"] == "over" else 1 - p_over)
+        facts.append(explain.facts_for(b, row, glms.get(b["stat"]), outs, names, p_raw=p_raw))
     texts = explain.explain_all(facts, client=ctx.explain_client)
     for f in facts:
         text, source = texts[f["bet_id"]]
