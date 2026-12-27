@@ -180,6 +180,18 @@ def test_build_without_torch_says_how_to_get_it(monkeypatch):
 
 
 # ------------------------------------------------------------------ report helpers
+def test_the_report_gate_compares_the_same_candidates_as_the_weekly_check(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(ensemble_report, "_load", lambda con: (None, GROUPS))
+    monkeypatch.setattr(ensemble_report, "_champion_config", lambda con, stat: ("lgbm", {}, "v1"))
+    monkeypatch.setattr(ensemble_report, "_emit", lambda *a, **k: None)
+    monkeypatch.setattr(retrain, "compare", lambda feats, stat, mt, cfg, challengers, groups:
+                        seen.update({stat: challengers}) or {"challengers": []})
+    ensemble_report.gate(None, ["pts", "reb"])
+    assert seen == {s: [*retrain.base_challengers(s), retrain.ENSEMBLE_CHALLENGER] for s in ("pts", "reb")}
+    assert retrain.SHAPE_CHALLENGER in seen["pts"] and retrain.SHAPE_CHALLENGER not in seen["reb"]
+
+
 def test_walk_forward_only_trains_on_earlier_weeks():
     df = feats()
     props = df[df["game_date"] >= "2026-02-01"].iloc[::20].assign(stat="pts", line=20.5)

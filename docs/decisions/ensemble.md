@@ -68,6 +68,8 @@ with no swap. Production's own limit is 8 GB.
 | Load and predict a 13-game slate (286 players, 7 stats) | 0.3 s | 1.6 s | +1.3 s |
 | Process start-up | 5.5 s | 7.8 s | +2.3 s |
 
+The retrain times were measured before the weekly check gained a second shape for points and PRA, so both would be longer now.
+
 - "Weekly retrain" is every model fit the weekly job does: champion and challengers on the holdout, the final refit,
   and the explainer. It leaves out the feature rebuild (23 s in both), settlement and the LLM step. The ensemble
   column assumes it wins, so the final refit is the ensemble.

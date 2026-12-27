@@ -27,8 +27,11 @@ OUT = {"Out", "Doubtful"}
 
 
 def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) -> pd.DataFrame:
-    """Status per (game_id, team_abbr, player_key) from the latest report printed at or
-    before each game's cutoff (and no more than 24h before it)."""
+    """Status per (game_id, team_abbr, player_key), using only reports printed at or before each game's cutoff.
+
+    Rows come from the latest report, if it is no more than 24h old. Two other kinds are marked in report_url:
+    "clean" (one row, no player: that report shows the team has nobody listed) and "fallback" (players out or
+    doubtful in the team's last list, up to 7 days old, when no current list is known)."""
     tg = team_games[["game_id", "team_abbr", "game_date", "tip_utc"]].drop_duplicates(["game_id", "team_abbr"]).copy()
     tg["cutoff"] = tg["tip_utc"] - pd.Timedelta(minutes=config.CUTOFF_MINUTES)
     con.register("_tg", tg)
@@ -44,7 +47,8 @@ def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) ->
         """).df()
         # The report leaves out a team that has nobody listed (one that hasn't filed gets a "Not Yet
         # Submitted" row). If a report printed on game day covers the game but not this team, the list is
-        # known and empty. The evening before, a missing team may simply not have listed anyone yet.
+        # taken as empty (now and then such a team lists someone later that day). The evening before, that is too
+        # common to assume.
         printed = st["report_utc"].dt.tz_localize("UTC").dt.tz_convert(config.ET).dt.date
         game_day = st["game_id"].map(pd.to_datetime(tg.drop_duplicates("game_id").set_index("game_id")["game_date"]).dt.date)
         covered = st.loc[printed == game_day, "game_id"]
