@@ -214,6 +214,7 @@ def test_minutes_of_missing_teammates_leave_out_the_player_himself(league):
     out, _ = availability.attach(league, pd.concat([df, f], axis=1))
     out = out[out["is_target"]].set_index("player_id")
     assert out["tm_out_min"].to_dict() == {1: 0.0, 2: 30.0} and out["tm_out_n"].to_dict() == {1: 0, 2: 1}
+    assert out.loc[1, "tm_out_usg"] == 0 and out.loc[2, "tm_out_usg"] > 0
     assert out["own_status_code"].to_dict() == {1: 5, 2: 0} and (out["report_ok"] == 1).all()
 
 
@@ -230,3 +231,37 @@ def test_the_rotation_is_who_played_for_the_team_in_the_last_two_weeks(league, l
     out, _ = availability.attach(league, pd.concat([df, f], axis=1))
     out = out[(out["player_id"] == 1)].set_index("game_id")
     assert out.loc["g2", "rot_n"] == rotation and out.loc["g0", "rot_n"] == 0
+
+
+def _report(con, url, printed, rows):
+    con.execute("INSERT INTO injury_reports VALUES (?, ?, ?, ?, 1)", [url, *[printed] * 3])
+    for day, team, key, status in rows:
+        con.execute("INSERT INTO injury_status VALUES (?, ?, ?, 'MIA@NYK', ?, ?, ?, ?, NULL)",
+                    [url, printed, day, team, key, key, status])
+
+
+def _target(con):
+    df = base.combined(con, date(2026, 11, 24))
+    f, _ = form.player_form(df)
+    out, _ = availability.attach(con, pd.concat([df, f], axis=1))
+    return out[out["is_target"]].set_index("player_id")
+
+
+def test_questionable_minutes_leave_out_the_player_himself(league):
+    _report(league, "u", datetime(2026, 11, 24, 23, 0), [("2026-11-24", "NYK", "p1", "Questionable")])
+    assert _target(league)["tm_q_min"].to_dict() == {1: 0.0, 2: 30.0}
+
+
+@pytest.mark.parametrize("own_row, printed, report_ok, out_min", [
+    ([], datetime(2026, 11, 24, 23, 0), 1, 0.0),                     # nobody listed: known and empty
+    ([], datetime(2026, 11, 24, 5, 0), 1, 0.0),                      # midnight in New York: game day
+    ([], datetime(2026, 11, 24, 4, 0), 0, 30.0),                     # 11 PM the evening before: too early to say
+    ([("2026-11-24", "NYK", None, "Not Yet Submitted")], datetime(2026, 11, 24, 23, 0), 0, 30.0)])  # not filed: the last known list
+def test_a_team_left_out_of_the_report_has_nobody_injured(league, own_row, printed, report_ok, out_min):
+    league.execute("CREATE TEMP TABLE m AS SELECT * REPLACE (9 AS player_id, 'p9' AS player_key, 'MIA' AS team_abbr, "
+                   "'NYK' AS opp_abbr) FROM player_games WHERE player_id = 2")
+    league.execute("INSERT INTO player_games SELECT * FROM m")
+    _report(league, "old", datetime(2026, 11, 22, 23, 0), [("2026-11-22", "NYK", "p1", "Out")])
+    _report(league, "new", printed, [("2026-11-24", "MIA", "m1", "Out"), *own_row])
+    out = _target(league)
+    assert out.loc[2, "report_ok"] == report_ok and out.loc[2, "tm_out_min"] == out_min

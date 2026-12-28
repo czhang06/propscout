@@ -96,7 +96,7 @@ NLL change when the group is removed, in thousandths per game. ✓ = the group h
 Policy v2, applied to each priced prop:
 
 - Edge (model P minus no-vig market P) between **4% and 15%**. Edges above 15% are treated as a sign of missing information, not as an opportunity.
-- An injury report must be **in force** for the game. Day-ahead runs therefore never bet.
+- An injury report that covers the player's team must be **in force** for the game. No report, no bet.
 - The player must project for 20+ minutes and not be listed questionable or worse.
 - Stakes are **quarter Kelly**, capped at 2% of the bankroll per bet and 10% per day. The bankroll starts at 1000 virtual units.
 

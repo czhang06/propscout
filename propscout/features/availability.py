@@ -27,8 +27,11 @@ OUT = {"Out", "Doubtful"}
 
 
 def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) -> pd.DataFrame:
-    """Status per (game_id, team_abbr, player_key) from the latest report printed at or
-    before each game's cutoff (and no more than 24h before it)."""
+    """Status per (game_id, team_abbr, player_key), using only reports printed at or before each game's cutoff.
+
+    Rows come from the latest report, if it is no more than 24h old. Two other kinds are marked in report_url:
+    "clean" (one row, no player: that report shows the team has nobody listed) and "fallback" (players out or
+    doubtful in the team's last list, up to 7 days old, when no current list is known)."""
     tg = team_games[["game_id", "team_abbr", "game_date", "tip_utc"]].drop_duplicates(["game_id", "team_abbr"]).copy()
     tg["cutoff"] = tg["tip_utc"] - pd.Timedelta(minutes=config.CUTOFF_MINUTES)
     con.register("_tg", tg)
@@ -37,11 +40,23 @@ def report_statuses(con: duckdb.DuckDBPyConnection, team_games: pd.DataFrame) ->
             WITH r AS (
                 SELECT _tg.game_id, _tg.team_abbr, _tg.game_date, _tg.cutoff, ir.report_url, ir.report_utc
                 FROM _tg ASOF LEFT JOIN injury_reports ir ON _tg.cutoff >= ir.report_utc)
-            SELECT r.game_id, r.team_abbr, r.report_url, s.player_key, s.status
+            SELECT r.game_id, r.team_abbr, r.report_url, r.report_utc, s.player_key, s.status
             FROM r JOIN injury_status s
               ON s.report_url = r.report_url AND s.team_abbr = r.team_abbr AND s.game_date = r.game_date::DATE
             WHERE r.report_utc >= r.cutoff - INTERVAL 24 HOUR
         """).df()
+        # The report leaves out a team that has nobody listed (one that hasn't filed gets a "Not Yet
+        # Submitted" row). If a report printed on game day covers the game but not this team, the list is
+        # taken as empty (now and then such a team lists someone later that day). The evening before, that is too
+        # common to assume.
+        printed = st["report_utc"].dt.tz_localize("UTC").dt.tz_convert(config.ET).dt.date
+        game_day = st["game_id"].map(pd.to_datetime(tg.drop_duplicates("game_id").set_index("game_id")["game_date"]).dt.date)
+        covered = st.loc[printed == game_day, "game_id"]
+        st = st.drop(columns="report_utc")
+        clean = tg[tg["game_id"].isin(covered)].merge(
+            st[["game_id", "team_abbr"]].drop_duplicates(), on=["game_id", "team_abbr"], how="left", indicator=True)
+        clean = clean.loc[clean["_merge"] == "left_only", ["game_id", "team_abbr"]]
+        st = pd.concat([st, clean.assign(report_url="clean", player_key=None, status="Nobody Listed")], ignore_index=True)
         # No fresh report for this game (e.g. a day-ahead run, or "not yet submitted"):
         # an unknown injury list is not an empty one. Fall back to the team's last known
         # list (latest report before the cutoff, within 7 days), counting only players
@@ -121,7 +136,8 @@ def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFra
             rec["out_min"] = sum(s[1] for _, s in out)
             rec["out_usg"] = sum((s[2] or 0) * s[1] for _, s in out) / 48.0
             rec["q_min"] = sum(s[1] for _, s in q)
-            rec["_out_pids"] = {pid: s[1] for pid, s in out}
+            rec["_out_pids"] = {pid: (s[1], (s[2] or 0) * s[1] / 48.0) for pid, s in out}
+            rec["_q_pids"] = {pid: s[1] for pid, s in q}
             rec["report_ok"] = int((gid, team) in report_ok)
             rows.append(rec)
         # update state with this date's appearances (rows that have a box score)
@@ -136,13 +152,14 @@ def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFra
     out = df.merge(tg_feat, on=["game_id", "team_abbr"], how="left")
     out.index = df.index
 
-    # Exclude the player himself from "teammates out".
-    self_out = [o.get(pid, 0.0) if isinstance(o, dict) else 0.0
-                for pid, o in zip(out["player_id"], out["_out_pids"])]
-    out["tm_out_min"] = out["out_min"] - np.array(self_out)
-    out["tm_out_n"] = out["out_n"] - (np.array(self_out) > 0)
-    out["tm_out_usg"] = out["out_usg"]
-    out["tm_q_min"] = out["q_min"]
+    # Exclude the player himself from "teammates out" and "teammates questionable".
+    self_out = np.array([o.get(pid, (0.0, 0.0)) if isinstance(o, dict) else (0.0, 0.0)
+                         for pid, o in zip(out["player_id"], out["_out_pids"])]).reshape(-1, 2)
+    self_q = np.array([q.get(pid, 0.0) if isinstance(q, dict) else 0.0 for pid, q in zip(out["player_id"], out["_q_pids"])])
+    out["tm_out_min"] = out["out_min"] - self_out[:, 0]
+    out["tm_out_n"] = out["out_n"] - (self_out[:, 0] > 0)
+    out["tm_out_usg"] = out["out_usg"] - self_out[:, 1]
+    out["tm_q_min"] = out["q_min"] - self_q
     out["rot_n"] = out["rot_n"]
 
     own = st.rename(columns={"status": "own_status"})[["game_id", "team_abbr", "player_key", "own_status"]]
@@ -169,5 +186,5 @@ def attach(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> tuple[pd.DataFra
         out[f"sens_{name}"] = sxy / (sxx + SHRINK_K)
         out[f"exp_{name}_boost"] = out[f"sens_{name}"] * out_frac
         groups_av += [f"sens_{name}", f"exp_{name}_boost"]
-    out = out.drop(columns=["_out_pids", "out_min", "out_n", "out_usg", "q_min", "missing_min", "rot_min"])
+    out = out.drop(columns=["_out_pids", "_q_pids", "out_min", "out_n", "out_usg", "q_min", "missing_min", "rot_min"])
     return out, {"injuries": groups_av}

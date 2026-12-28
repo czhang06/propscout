@@ -56,7 +56,7 @@ def gate(con, stats) -> None:
     feats, groups = _load(con)
     for stat in stats:
         mtype, cfg, version = _champion_config(con, stat)
-        res = retrain.compare(feats, stat, mtype, cfg, [*retrain.CHALLENGERS, retrain.ENSEMBLE_CHALLENGER], groups)
+        res = retrain.compare(feats, stat, mtype, cfg, [*retrain.base_challengers(stat), retrain.ENSEMBLE_CHALLENGER], groups)
         promoted = [r for r in res["challengers"] if r["ci_hi"] < 0]
         best = min(promoted, key=lambda r: r["delta_nll"])["model_type"] if promoted else None
         _emit("gate", stat=stat, champion=version, would_promote=best, **res)
@@ -194,7 +194,7 @@ def cost(con, stats, variant: str, build: bool) -> None:
         final = retrain.ENSEMBLE_CHALLENGER if extra else (mtype, cfg)
         t = time.perf_counter()
         with PeakRSS() as mem:
-            retrain.compare(feats, stat, mtype, cfg, [*retrain.CHALLENGERS, *extra], groups)
+            retrain.compare(feats, stat, mtype, cfg, [*retrain.base_challengers(stat), *extra], groups)
             t_gate = time.perf_counter() - t
             train = feats[feats[stat].notna()]
             model, glm = registry.build(*_order(final, groups)), registry.build("glm", groups)
