@@ -138,6 +138,17 @@ def test_one_bet_per_player_per_game_takes_the_best_ev_stat():
         ("another game", first["player_id"], first["stat"])])
 
 
+def test_a_stat_whose_stake_is_too_small_does_not_block_the_next_one():
+    # On 40 units, quarter Kelly: at +900 EV 0.10, Kelly 0.0111 -> 0.11; at +240
+    # EV 0.088, Kelly 0.0367 -> 0.37. With a 0.2 minimum only the second can be bet, though its EV is lower.
+    p = pd.concat([prop(stat="pts", p_over_model=0.89, p_over_fair=0.935, under_american=900),
+                   prop(stat="reb", p_over_model=0.68, p_over_fair=0.73, under_american=240)])
+    pol = Policy(min_stake=0.2)
+    c = candidates(p, pol)
+    assert c.sort_values("ev", ascending=False)["stat"].tolist() == ["pts", "reb"]
+    assert select(c, 40.0, 0.0, pol)["stat"].tolist() == ["reb"]
+
+
 def test_an_earlier_bet_on_a_player_blocks_his_other_stats_in_that_game():
     first = prop().iloc[0]
     c = candidates(pd.concat([prop(stat="pra"), prop(stat="ast"), prop(player_id=99)]), Policy())

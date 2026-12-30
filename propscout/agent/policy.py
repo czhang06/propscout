@@ -81,18 +81,17 @@ def candidates(preds: pd.DataFrame, policy: Policy, p_col: str = "p_over_model",
 
 def select(cands: pd.DataFrame, bankroll: float, already_staked_today: float, policy: Policy,
            already_bet: set[tuple] = frozenset()) -> pd.DataFrame:
-    """One bet per player per game: the best-EV stat, side and book. A player's stats move together
-    (PRA contains points), so a second bet on the same player mostly repeats the first. already_bet holds the
-    (game_id, player_id) pairs that have a bet. Size by fractional Kelly, cap per bet, then trim
-    lowest-EV bets so the slate stays within the daily cap."""
+    """One bet per player per game: the best-EV stat, side and book whose stake reaches the minimum.
+    A player's stats are related (PRA contains points), so a second bet often overlaps with the first.
+    already_bet holds the (game_id, player_id) pairs that have a bet. Size by fractional Kelly, cap
+    per bet, then trim lowest-EV bets so the slate stays within the daily cap."""
     if cands.empty or bankroll <= 0:
         return cands.iloc[0:0]
     c = cands.sort_values("ev", ascending=False)
-    c = c.drop_duplicates(["game_id", "player_id"])
-    c = c[[(g, p) not in already_bet for g, p in zip(c["game_id"], c["player_id"])]]
     c["stake"] = np.minimum(policy.kelly_frac * c["kelly_f"], policy.max_bet_frac) * bankroll
     c["stake"] = c["stake"].round(2)
-    c = c[c["stake"] >= policy.min_stake]
+    c = c[c["stake"] >= policy.min_stake].drop_duplicates(["game_id", "player_id"])
+    c = c[np.array([(g, p) not in already_bet for g, p in zip(c["game_id"], c["player_id"])], dtype=bool)]
     room = max(0.0, policy.max_day_frac * bankroll - already_staked_today)
     keep = c["stake"].cumsum() <= room + 1e-9
     return c[keep].copy()

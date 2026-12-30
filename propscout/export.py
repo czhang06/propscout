@@ -388,7 +388,10 @@ def decisions(con, run_id: str) -> list[dict]:
     c["fails"] = [failed(r) for r in c.itertuples()]
     c["passes"] = [not f for f in c["fails"]]
     best = c.sort_values(["was_bet", "passes", "ev"], ascending=False).drop_duplicates(["game_id", "player_id", "stat"])
-    players_bet = {(g, pl) for g, pl, _ in bet_key}
+    # Bets of other runs count too: the policy allows one per player per game, practice runs kept apart.
+    dry = run is not None and run[0] == "dry"
+    players_bet = {(g, int(pl)) for g, pl in con.execute(
+        "SELECT DISTINCT game_id, player_id FROM paper_bets WHERE dry_run = ?", [dry]).fetchall()}
     out = []
     for r in best.itertuples():
         bet = bet_key.get((r.game_id, int(r.player_id), r.stat))
@@ -398,7 +401,7 @@ def decisions(con, run_id: str) -> list[dict]:
         elif fails:
             decision, reasons = "pass", fails
         elif (r.game_id, int(r.player_id)) in players_bet:
-            decision, reasons = "pass", ["Another bet on this player in this game: one player's stats move together, so only the best one is taken."]
+            decision, reasons = "pass", ["Another bet on this player in this game: a player's stats are related, so only one is bet."]
         else:
             decision, reasons = "pass", ["Passed the rules but the daily stake cap or an earlier bet came first."]
         reason = reasons[0]

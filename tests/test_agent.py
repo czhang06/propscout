@@ -295,6 +295,14 @@ def test_a_player_gets_one_bet_per_game_across_stats_and_runs(slate, monkeypatch
     d = export.decisions(slate, first["run_id"])
     assert [r["decision"] for r in d] == ["bet", "pass"]
     assert d[1]["reason"].startswith("Another bet on this player in this game")
+    assert {r["reason"] for r in export.decisions(slate, second["run_id"])} == {d[1]["reason"]}
+
+
+def test_a_practice_bet_does_not_block_a_real_one(slate):
+    for dry in (True, False):
+        ctx = nodes.AgentContext(con=slate, fetch=False, dry_run=dry, explain_client=FakeLLM("unused"))
+        out = graph.run_agent(ctx, slate_date=date(2026, 11, 27), run_type="dry" if dry else "manual", now_utc=NOW)
+        assert len(out["bet_ids"]) == 1
 
 
 def test_failed_run_resumes_without_duplicate_bets(slate, monkeypatch):

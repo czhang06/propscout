@@ -98,7 +98,7 @@ Policy v2.1, applied to each priced prop:
 - Edge (model P minus no-vig market P) between **4% and 15%**. Edges above 15% are treated as a sign of missing information, not as an opportunity.
 - An injury report that covers the player's team must be **in force** for the game. No report, no bet.
 - The player must project for 20+ minutes and not be listed questionable or worse.
-- **One bet per player per game**: the stat with the best expected value. A player's stats move together (PRA contains points), so a second bet would mostly repeat the first.
+- **One bet per player per game**: the stat with the best expected value. A player's stats are related (PRA contains points), so a second bet would often overlap with the first.
 - Stakes are **quarter Kelly**, capped at 2% of the bankroll per bet and 10% per day. The bankroll starts at 1000 virtual units.
 
 Every priced prop is saved with its run, bet or not. The dashboard shows the latest slate, with a plain-language reason for each prop it passed on.
