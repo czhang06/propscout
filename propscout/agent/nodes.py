@@ -209,7 +209,7 @@ def place_bets(state: RunState, runtime: Runtime[AgentContext]) -> dict:
     bankroll.ensure_started(ctx.con, pol.start_bankroll)
     bal = bankroll.balance(ctx.con) - bankroll.open_exposure(ctx.con)
     taken = {tuple(r) for r in ctx.con.execute(
-        "SELECT game_id, player_id, stat FROM paper_bets WHERE dry_run = ?", [ctx.dry_run]).fetchall()}
+        "SELECT game_id, player_id FROM paper_bets WHERE dry_run = ?", [ctx.dry_run]).fetchall()}
     staked = 0.0 if ctx.dry_run else bankroll.staked_on(ctx.con, state["slate_date"])
     bets = select(candidates(preds, pol), bal, staked, pol, already_bet=taken)
     if bets.empty:

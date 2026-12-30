@@ -93,7 +93,7 @@ export default function Models() {
           </p>
           <CIRows rows={marketRows} label="Δ log loss vs the market (left of zero = better than the market)" />
           <div className="muted small">Refit weekly · {fmt.date(anch.trained_at)} · {anch.n_settled.toLocaleString()} settled props.
-            Policy v3 runs in shadow next to v2 until a group qualifies.</div>
+            Policy v3 runs in shadow next to the current policy until a group qualifies.</div>
         </div>
       )}
 

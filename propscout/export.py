@@ -388,6 +388,7 @@ def decisions(con, run_id: str) -> list[dict]:
     c["fails"] = [failed(r) for r in c.itertuples()]
     c["passes"] = [not f for f in c["fails"]]
     best = c.sort_values(["was_bet", "passes", "ev"], ascending=False).drop_duplicates(["game_id", "player_id", "stat"])
+    players_bet = {(g, pl) for g, pl, _ in bet_key}
     out = []
     for r in best.itertuples():
         bet = bet_key.get((r.game_id, int(r.player_id), r.stat))
@@ -396,6 +397,8 @@ def decisions(con, run_id: str) -> list[dict]:
             decision, reasons = "bet", ["Clear edge over the no-vig market at a fair price."]
         elif fails:
             decision, reasons = "pass", fails
+        elif (r.game_id, int(r.player_id)) in players_bet:
+            decision, reasons = "pass", ["Another bet on this player in this game: one player's stats move together, so only the best one is taken."]
         else:
             decision, reasons = "pass", ["Passed the rules but the daily stake cap or an earlier bet came first."]
         reason = reasons[0]
