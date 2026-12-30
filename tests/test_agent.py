@@ -44,7 +44,7 @@ def test_number_guard_ignores_label_numbers():
 def test_select_caps_stakes_and_skips_existing_bets():
     pol = Policy()
     c = candidates(_preds(n=20, p=0.64), pol)
-    bets = select(c, 1000.0, 0.0, pol, already_bet={("g0", 0, "pts")})
+    bets = select(c, 1000.0, 0.0, pol, already_bet={("g0", 0)})
     assert (bets["stake"] <= 0.02 * 1000 + 1e-9).all()
     assert bets["stake"].sum() <= 0.10 * 1000 + 1e-9
     assert ("g0", 0) not in set(zip(bets["game_id"], bets["player_id"]))
@@ -282,6 +282,27 @@ def test_second_run_on_the_same_slate_places_no_duplicate_bets(slate):
     first, second = (graph.run_agent(ctx, slate_date=date(2026, 11, 27), run_type="manual", now_utc=NOW) for _ in range(2))
     assert first["run_id"] != second["run_id"] and len(first["bet_ids"]) == 1 and second["bet_ids"] == []
     assert slate.execute("SELECT count(*) FROM paper_bets").fetchone()[0] == 1
+
+
+def test_a_player_gets_one_bet_per_game_across_stats_and_runs(slate, monkeypatch):
+    """Two stats of one player have an edge: one is bet, the other says why not, and a later run doesn't bet it either."""
+    from propscout import export
+    slate.execute("INSERT INTO prop_lines SELECT * REPLACE ('player_assists' AS market) FROM prop_lines")
+    ctx = nodes.AgentContext(con=slate, fetch=False, explain_client=FakeLLM("unused"))
+    first, second = (graph.run_agent(ctx, slate_date=date(2026, 11, 27), run_type="manual", now_utc=NOW) for _ in range(2))
+    assert first["n_predictions"] == 2 and len(first["bet_ids"]) == 1 and second["bet_ids"] == []
+    monkeypatch.setattr(export.config, "DATA_DIR", nodes.RUN_DIR.parent)
+    d = export.decisions(slate, first["run_id"])
+    assert [r["decision"] for r in d] == ["bet", "pass"]
+    assert d[1]["reason"].startswith("Another bet on this player in this game")
+    assert {r["reason"] for r in export.decisions(slate, second["run_id"])} == {d[1]["reason"]}
+
+
+def test_a_practice_bet_does_not_block_a_real_one(slate):
+    for dry in (True, False):
+        ctx = nodes.AgentContext(con=slate, fetch=False, dry_run=dry, explain_client=FakeLLM("unused"))
+        out = graph.run_agent(ctx, slate_date=date(2026, 11, 27), run_type="dry" if dry else "manual", now_utc=NOW)
+        assert len(out["bet_ids"]) == 1
 
 
 def test_failed_run_resumes_without_duplicate_bets(slate, monkeypatch):

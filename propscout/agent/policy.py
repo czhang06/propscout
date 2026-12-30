@@ -19,7 +19,7 @@ from ..eval.market import american_to_decimal
 
 @dataclass(frozen=True)
 class Policy:
-    version: str = "v2"  # v2: injury report required, edge capped
+    version: str = "v2.1"  # v2: injury report required, edge capped; v2.1: one bet per player per game
     min_edge: float = 0.04          # model P(side) - no-vig market P(side)
     max_edge: float = 0.15          # bigger "edges" mostly mean the market knows something we don't
     require_report: bool = True     # the team's injury report must be in force at the cutoff
@@ -81,16 +81,17 @@ def candidates(preds: pd.DataFrame, policy: Policy, p_col: str = "p_over_model",
 
 def select(cands: pd.DataFrame, bankroll: float, already_staked_today: float, policy: Policy,
            already_bet: set[tuple] = frozenset()) -> pd.DataFrame:
-    """One bet per (game, player, stat): the best-EV side/book. Size by fractional Kelly,
-    cap per bet, then trim lowest-EV bets so the slate stays within the daily cap."""
+    """One bet per player per game: the best-EV stat, side and book whose stake reaches the minimum.
+    A player's stats are related (PRA contains points), so a second bet often overlaps with the first.
+    already_bet holds the (game_id, player_id) pairs that have a bet. Size by fractional Kelly, cap
+    per bet, then trim lowest-EV bets so the slate stays within the daily cap."""
     if cands.empty or bankroll <= 0:
         return cands.iloc[0:0]
     c = cands.sort_values("ev", ascending=False)
-    c = c.drop_duplicates(["game_id", "player_id", "stat"])
-    c = c[[(g, p, s) not in already_bet for g, p, s in zip(c["game_id"], c["player_id"], c["stat"])]]
     c["stake"] = np.minimum(policy.kelly_frac * c["kelly_f"], policy.max_bet_frac) * bankroll
     c["stake"] = c["stake"].round(2)
-    c = c[c["stake"] >= policy.min_stake]
+    c = c[c["stake"] >= policy.min_stake].drop_duplicates(["game_id", "player_id"])
+    c = c[np.array([(g, p) not in already_bet for g, p in zip(c["game_id"], c["player_id"])], dtype=bool)]
     room = max(0.0, policy.max_day_frac * bankroll - already_staked_today)
     keep = c["stake"].cumsum() <= room + 1e-9
     return c[keep].copy()

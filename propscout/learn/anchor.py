@@ -3,7 +3,7 @@
 Every week: rebuild the settled pick-time lines, run the walk-forward test to get
 out-of-sample evidence per segment, then fit the layer on all settled lines and
 save it with the segment table. The agent applies the active layer at pick time
-(shadow mode: stored next to the v2 decision, not bet on).
+(shadow mode: stored next to the current policy's decision, not bet on).
 """
 from __future__ import annotations
 

@@ -180,7 +180,7 @@ def cmd_anchored_eval(args) -> None:
     print("\n== policy replay, flat 1-unit stakes, each week using only segments eligible before it")
     from .agent.policy import POLICY_V3, Policy, candidates
     from .eval import harness
-    for label, pol, col, seg in (("v2 (raw model)", Policy(), "p_over_model", False),
+    for label, pol, col, seg in ((f"{Policy().version} (raw model)", Policy(), "p_over_model", False),
                                  ("v3 (anchored + segment filter)", POLICY_V3, "p_anchored", True)):
         parts = []
         for wk, g in wf.groupby("week"):
@@ -188,7 +188,7 @@ def cmd_anchored_eval(args) -> None:
             g = g.assign(segment_eligible=g["segment"].isin(ok))
             c = candidates(g, pol, p_col=col, require_segment=seg)
             if not c.empty:
-                parts.append(c.sort_values("ev", ascending=False).drop_duplicates(["game_id", "player_id", "stat"]))
+                parts.append(c.sort_values("ev", ascending=False).drop_duplicates(["game_id", "player_id"]))
         b = pd.concat(parts) if parts else pd.DataFrame()
         if b.empty:
             print(f"  {label:32s} 0 bets")

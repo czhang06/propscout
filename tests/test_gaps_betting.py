@@ -128,6 +128,34 @@ def test_one_bet_per_prop_at_the_best_price():
     assert bets["book"].tolist() == ["dk"]
 
 
+def test_one_bet_per_player_per_game_takes_the_best_ev_stat():
+    p = pd.concat([prop(), prop(stat="pra", under_american=155), prop(stat="ast", under_american=145),
+                   prop(player_id=99), prop(game_id="another game")])
+    bets = select(candidates(p, Policy()), 1000.0, 0.0, Policy())
+    first = prop().iloc[0]
+    assert sorted(zip(bets["game_id"], bets["player_id"], bets["stat"])) == sorted([
+        (first["game_id"], first["player_id"], "pra"), (first["game_id"], 99, first["stat"]),
+        ("another game", first["player_id"], first["stat"])])
+
+
+def test_a_stat_whose_stake_is_too_small_does_not_block_the_next_one():
+    # On 40 units, quarter Kelly: at +900 EV 0.10, Kelly 0.0111 -> 0.11; at +240
+    # EV 0.088, Kelly 0.0367 -> 0.37. With a 0.2 minimum only the second can be bet, though its EV is lower.
+    p = pd.concat([prop(stat="pts", p_over_model=0.89, p_over_fair=0.935, under_american=900),
+                   prop(stat="reb", p_over_model=0.68, p_over_fair=0.73, under_american=240)])
+    pol = Policy(min_stake=0.2)
+    c = candidates(p, pol)
+    assert c.sort_values("ev", ascending=False)["stat"].tolist() == ["pts", "reb"]
+    assert select(c, 40.0, 0.0, pol)["stat"].tolist() == ["reb"]
+
+
+def test_an_earlier_bet_on_a_player_blocks_his_other_stats_in_that_game():
+    first = prop().iloc[0]
+    c = candidates(pd.concat([prop(stat="pra"), prop(stat="ast"), prop(player_id=99)]), Policy())
+    bets = select(c, 1000.0, 0.0, Policy(), already_bet={(first["game_id"], first["player_id"])})
+    assert bets["player_id"].tolist() == [99]
+
+
 def test_daily_cap_drops_the_lowest_ev_bets_first():
     p = pd.concat([prop(player_id=i, under_american=o) for i, o in enumerate([150, 160, 155])])
     # Quarter Kelly on 1000 units: at +160 (1.6 * 0.43 - 0.57) / 1.6 = 0.07375 -> 18.44, at +155 0.062258 -> 15.56,

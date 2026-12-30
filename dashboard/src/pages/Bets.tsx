@@ -7,7 +7,8 @@ import type { Bets as B } from "../types";
 const PREVIEW = 20; // bets shown before "Show all"
 
 const POLICY_LABEL: Record<string, string> = {
-  v1: "v1 · first rules", v2: "v2 · model edge 4–15%", "v3-shadow": "v3 · market-anchored, proven groups only",
+  v1: "v1 · first rules", v2: "v2 · model edge 4–15%",
+  "v2.1": "v2.1 · one bet per player per game", "v3-shadow": "v3 · market-anchored, proven groups only",
 };
 const ci = (v: number | null, lo: number | null, hi: number | null) =>
   v == null ? "-" : <>{fmt.signedPct(v)} <span className="muted small">[{fmt.signedPct(lo ?? 0)}, {fmt.signedPct(hi ?? 0)}]</span></>;
@@ -43,7 +44,7 @@ export default function Bets() {
   const rows = data.bets.filter((b) => b.dry_run === dry);
   const shown = all ? rows : rows.slice(0, PREVIEW);
   const toggle = (id?: string) => setOpen(open === id ? null : id ?? null);
-  const isOld = (b: { policy_version?: string }) => !!b.policy_version && b.policy_version !== data.current_policy;
+  const isOld = (b: { policy_version?: string }) => b.policy_version === "v1";
   return (
     <Page title="Paper bets"
           lede="Simulated stakes on a virtual bankroll, placed at real logged prices and settled from box scores. Closing-line value
